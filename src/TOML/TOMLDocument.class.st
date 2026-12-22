@@ -11,7 +11,8 @@ Class {
 		'root',
 		'fields',
 		'headers',
-		'inlineTables'
+		'inlineTables',
+		'edits'
 	],
 	#category : 'TOML',
 	#package : 'TOML'
@@ -47,9 +48,7 @@ TOMLDocument >> add: path value: value [
 { #category : 'editing' }
 TOMLDocument >> appendTable: value at: path [
 
-	| text |
-	text := self section: value at: path.
-	self insertLine: (self localLines: text allButLast) after: (self sectionEndFor: path)
+	edits insertSection: (self section: value at: path) after: (self sectionEndFor: path)
 ]
 
 { #category : 'private' }
@@ -74,10 +73,19 @@ TOMLDocument >> at: path put: value [
 
 	| parent |
 	parent := self parentFor: path.
-	path last isInteger
-		ifTrue: [ self putTable: value in: parent at: path ]
-		ifFalse: [ self putKey: path in: parent value: value ].
+	self edit: [
+			path last isInteger
+				ifTrue: [ self putTable: value in: parent at: path ]
+				ifFalse: [ self putKey: path in: parent value: value ] ].
 	^ value
+]
+
+{ #category : 'testing' }
+TOMLDocument >> canUpdateTable: previous with: value [
+	"An implicit table would disappear if we only removed its last key."
+
+	(previous isDictionary and: [ value isDictionary ]) ifFalse: [ ^ false ].
+	^ value isNotEmpty or: [ (headers includesKey: previous) or: [ inlineTables includesKey: previous ] ]
 ]
 
 { #category : 'private' }
@@ -120,13 +128,13 @@ TOMLDocument >> copyValue: value [
 ]
 
 { #category : 'private' }
-TOMLDocument >> editCopy: block [
-	"Publish a multi-step edit only after the entire result parses."
+TOMLDocument >> edit: block [
+	"Resolve every path against the same source. Discard the batch if any value is invalid."
 
-	| copy |
-	copy := self class fromString: source.
-	block value: copy.
-	self read: copy contents
+	edits := TOMLSourceEdits new on: source.
+	[
+		block value.
+		edits isEmpty ifFalse: [ self reparse: edits contents ] ] ensure: [ edits := nil ]
 ]
 
 { #category : 'private' }
@@ -174,36 +182,12 @@ TOMLDocument >> inlineRangesFrom: first to: last [
 ]
 
 { #category : 'private' }
-TOMLDocument >> insert: text after: offset [
-
-	self replace: (offset + 1 to: offset) with: text
-]
-
-{ #category : 'private' }
 TOMLDocument >> insertAssignment: assignment in: scope [
 
-	inlineTables
-		at: scope
-		ifPresent: [ :offset | ^ self insert: assignment , (scope ifEmpty: [ '' ] ifNotEmpty: [ ', ' ]) after: offset ].
-	self insertLine: assignment after: (scope == root
+	inlineTables at: scope ifPresent: [ :offset | ^ edits insertInline: assignment after: offset in: scope ].
+	edits insertAssignment: assignment after: (scope == root
 			 ifTrue: [ self firstCharacter - 1 ]
 			 ifFalse: [ (headers at: scope) last ])
-]
-
-{ #category : 'private' }
-TOMLDocument >> insertLine: text after: offset [
-
-	| separator |
-	separator := (offset >= self firstCharacter and: [ (source at: offset) ~= Character lf ])
-		             ifTrue: [ self newline ]
-		             ifFalse: [ '' ].
-	self
-		insert: (String streamContents: [ :out |
-					 out
-						 nextPutAll: separator;
-						 nextPutAll: text;
-						 nextPutAll: self newline ])
-		after: offset
 ]
 
 { #category : 'testing' }
@@ -223,20 +207,6 @@ TOMLDocument >> linesFrom: first to: last [
 ]
 
 { #category : 'private' }
-TOMLDocument >> localLines: text [
-
-	^ text copyReplaceAll: String lf with: self newline
-]
-
-{ #category : 'private' }
-TOMLDocument >> newline [
-
-	^ (source includes: Character cr)
-		  ifTrue: [ String crlf ]
-		  ifFalse: [ String lf ]
-]
-
-{ #category : 'private' }
 TOMLDocument >> parentFor: path [
 
 	| parent |
@@ -253,15 +223,17 @@ TOMLDocument >> parentFor: path [
 TOMLDocument >> putKey: path in: parent value: value [
 
 	| previous |
-	(self field: path last in: parent) ifNotNil: [ :field |
-		^ self replace: field valueRange with: (TOMLWriter valueString: value at: path) ].
 	previous := parent at: path last ifAbsent: [ ^ self add: path value: value ].
-	((headers includesKey: previous) and: [ value isDictionary ]) ifTrue: [ ^ self updateTableAt: path with: value ].
+	(self canUpdateTable: previous with: value) ifTrue: [ ^ self updateTableAt: path with: value ].
+	(self field: path last in: parent) ifNotNil: [ :field |
+			^ self
+				  replace: field
+				  from: previous
+				  to: value
+				  at: path ].
 	((self isSectionArray: previous) and: [ TOMLWriter isTableArray: value ]) ifTrue: [ ^ self updateArrayAt: path with: value ].
-	self editCopy: [ :copy |
-			copy
-				remove: path;
-				add: path value: value ]
+	self remove: path last in: parent.
+	self add: path value: value
 ]
 
 { #category : 'editing' }
@@ -296,31 +268,41 @@ TOMLDocument >> record: field for: key in: table [
 { #category : 'editing' }
 TOMLDocument >> remove: path [
 
-	| parent ranges |
+	| parent |
 	parent := self parentFor: path.
+	self edit: [ self remove: path last in: parent ]
+]
+
+{ #category : 'private' }
+TOMLDocument >> remove: key in: parent [
+
+	| ranges |
 	ranges := OrderedCollection new.
-	self collect: path last in: parent into: ranges.
-	self removeRanges: ranges
+	self collect: key in: parent into: ranges.
+	ranges do: [ :range | edits replace: range with: '' ]
 ]
 
 { #category : 'private' }
-TOMLDocument >> removeRanges: ranges [
+TOMLDocument >> reparse: text [
+	"Rebuild all positions after each edit. Restore the old index on failure."
 
-	| next |
-	next := 1.
-	ranges sort: [ :a :b | a first < b first ].
-	self update: (String streamContents: [ :out |
-				 ranges do: [ :range |
-						 out nextPutAll: (source copyFrom: next to: range first - 1).
-
-						 next := range last + 1 ].
-				 out nextPutAll: (source copyFrom: next to: source size) ])
+	| old |
+	old := source.
+	[ self read: text ]
+		on: TOMLParseError
+		do: [ :error |
+				self read: old.
+				error pass ]
 ]
 
 { #category : 'private' }
-TOMLDocument >> replace: range with: text [
+TOMLDocument >> replace: field from: previous to: value at: path [
+	"Compare TOML representations. Pharo equality can ignore number types, signed zero and time zone offsets."
 
-	self update: (source copyReplaceFrom: range first to: range last with: text)
+	| text |
+	previous == value ifTrue: [ ^ self ].
+	text := TOMLWriter valueString: value at: path.
+	text = (TOMLWriter valueString: previous) ifFalse: [ edits replace: field valueRange with: text ]
 ]
 
 { #category : 'private' }
@@ -353,39 +335,30 @@ TOMLDocument >> sectionEndFor: path [
 	^ ranges max: #last
 ]
 
-{ #category : 'private' }
-TOMLDocument >> update: text [
-	"Rebuild all positions after each edit. Restore the old index on failure."
-
-	| old |
-	old := source.
-	[ self read: text ]
-		on: TOMLParseError
-		do: [ :error |
-				self read: old.
-				error pass ]
-]
-
 { #category : 'editing' }
 TOMLDocument >> updateArrayAt: path with: tables [
 
-	| oldSize |
-	oldSize := (self resolve: path) size.
-	self editCopy: [ :copy |
-			oldSize to: tables size + 1 by: -1 do: [ :i | copy remove: (path copyWith: i) ].
-			tables doWithIndex: [ :table :index | copy at: (path copyWith: index) put: table ] ]
+	| previous end |
+	previous := self resolve: path.
+	tables size + 1 to: previous size do: [ :index | self remove: index in: previous ].
+	end := tables size > previous size ifTrue: [ self sectionEndFor: (path copyWith: previous size + 1) ].
+	tables doWithIndex: [ :table :index |
+			| elementPath |
+			elementPath := path copyWith: index.
+			index <= previous size
+				ifTrue: [ self updateTableAt: elementPath with: table ]
+				ifFalse: [ edits insertSection: (self section: table at: elementPath) after: end ] ]
 ]
 
 { #category : 'editing' }
 TOMLDocument >> updateTableAt: path with: table [
-	"Validate even cyclic input before walking it. Keep assignments and their comments in place."
 
 	| previous |
-	TOMLWriter valueString: table at: path.
 	previous := self resolve: path.
-	self editCopy: [ :copy |
-			previous keysDo: [ :key | (table includesKey: key) ifFalse: [ copy remove: (path copyWith: key) ] ].
-			table keysAndValuesDo: [ :key :value | copy at: (path copyWith: key) put: value ] ]
+	previous keysDo: [ :key | (table includesKey: key) ifFalse: [ self remove: key in: previous ] ].
+	table keysAndValuesDo: [ :key :value |
+			key isString ifFalse: [ TOMLWriter new failAt: path reason: 'Non-string key ' , key printString ].
+			self putKey: (path copyWith: key) in: previous value: value ]
 ]
 
 { #category : 'accessing' }

@@ -23,12 +23,16 @@ Opening a document records the source ranges of the definitions. With no
 edits the output is byte for byte identical, including a leading byte-order
 mark, mixed line endings and the presence or absence of a final newline.
 Changing a value replaces only its value range. A comment after the value
-stays in place. Removing an assignment removes its line, including a comment
+stays in place. When you put a table back, the editor compares each value
+as TOML. An unchanged value keeps its original spelling, line breaks and
+comments. Changing `1` to `1.0` changes the type, so the editor writes the
+new value. Removing an assignment removes its line, including a comment
 on that line. Separate comment lines and blank lines stay in the document.
 
 New keys go at the start of their table. New sections go at the end of the
-document or inside the selected parent table. Each edit parses the result
-again to refresh the positions. If a value cannot be written, the error
+document or inside the selected parent table. One call to `at:put:` applies
+all changes together. The editor parses the result once to refresh the
+positions. It skips this step if nothing changed. If a value cannot be written, the error
 includes its full path, such as `$.servers[2].port`.
 
 ## Arrays of tables

@@ -36,6 +36,16 @@ TOMLDocumentTest >> testAddTableArray [
 ]
 
 { #category : 'tests' }
+TOMLDocumentTest >> testAppendAfterChangedFinalValue [
+
+	| doc tables |
+	doc := TOMLDocument fromString: (String lf join: #( '[[t]]' 'x=1' )).
+	tables := (2 to: 4) collect: [ :n | self tableWithX: n ].
+	doc at: #( t ) put: tables.
+	self assert: doc contents equals: (String lf join: #( '[[t]]' 'x=2' '[[t]]' 'x = 3' '[[t]]' 'x = 4' '' ))
+]
+
+{ #category : 'tests' }
 TOMLDocumentTest >> testAppendArrayTable [
 
 	| doc |
@@ -62,6 +72,42 @@ TOMLDocumentTest >> testArrayTableErrors [
 ]
 
 { #category : 'tests' }
+TOMLDocumentTest >> testBatchChangesOnlyParseOnce [
+
+	| doc tables |
+	doc := TOMLCountingDocument fromString: self servers contents.
+	tables := (3 to: 6) collect: [ :i | self tableWithX: i ].
+	doc at: #( t ) put: tables.
+	self assert: (doc at: #( t )) asArray equals: tables asArray.
+	self assert: doc readCount equals: 2
+]
+
+{ #category : 'tests' }
+TOMLDocumentTest >> testChangeNumberType [
+
+	| doc table |
+	doc := TOMLDocument fromString: (String lf join: #( '[s]' 'x=1' 'y=[1]' 'z=0.0' )).
+	table := doc at: #( s ).
+	table
+		at: 'x' put: 1.0;
+		at: 'y' put: #( 1.0 );
+		at: 'z' put: -0.0.
+	doc at: #( s ) put: table.
+	self assert: doc contents equals: (String lf join: #( '[s]' 'x=1.0' 'y=[1.0]' 'z=-0.0' ))
+]
+
+{ #category : 'tests' }
+TOMLDocumentTest >> testChangeOffsetAtSameInstant [
+
+	| doc table |
+	doc := TOMLDocument fromString: (String lf join: #( '[s]' 'when=1979-05-27 07:32:00Z' )).
+	table := doc at: #( s ).
+	table at: 'when' put: ((table at: 'when') offset: 1 hour).
+	doc at: #( s ) put: table.
+	self assert: doc contents equals: (String lf join: #( '[s]' 'when=1979-05-27T08:32:00+01:00' ))
+]
+
+{ #category : 'tests' }
 TOMLDocumentTest >> testChangeTableCount [
 
 	| doc |
@@ -72,6 +118,26 @@ TOMLDocumentTest >> testChangeTableCount [
 			(self tableWithX: 4).
 			(self tableWithX: 5) }.
 	self assert: (doc at: #( 't' 2 'x' )) equals: 5
+]
+
+{ #category : 'tests' }
+TOMLDocumentTest >> testCyclicTableEdit [
+
+	| doc table |
+	doc := TOMLDocument fromString: '[s]'.
+	table := Dictionary new.
+	table at: 'child' put: table.
+	self should: [ doc at: #( s ) put: table ] raise: TOMLWriteError.
+	self assert: doc contents equals: '[s]'
+]
+
+{ #category : 'tests' }
+TOMLDocumentTest >> testDependentUpdate [
+
+	| doc |
+	doc := TOMLDocument fromString: 'v=1'.
+	doc update: #changed.
+	self assert: doc contents equals: 'v=1'
 ]
 
 { #category : 'tests' }
@@ -120,6 +186,19 @@ TOMLDocumentTest >> testInline [
 ]
 
 { #category : 'tests' }
+TOMLDocumentTest >> testInsertKeysAndSectionAtSamePosition [
+
+	| doc table |
+	doc := TOMLDocument fromString: '[s]'.
+	table := OrderedDictionary new
+		         at: 'child' put: (self tableWithX: 1);
+		         at: 'port' put: 2;
+		         yourself.
+	doc at: #( s ) put: table.
+	self assert: doc contents equals: (String lf join: #( '[s]' 'port = 2' '[s.child]' 'x = 1' '' ))
+]
+
+{ #category : 'tests' }
 TOMLDocumentTest >> testInvalidArrayUpdateIsAtomic [
 
 	| doc |
@@ -163,6 +242,49 @@ TOMLDocumentTest >> testNestedCopy [
 	table := doc at: #( 'v' ).
 	(table at: 'items') first at: 1 put: $z.
 	self assert: (doc at: #( 'v' 'items' 1 )) equals: 'abc'
+]
+
+{ #category : 'tests' }
+TOMLDocumentTest >> testPutBackDottedAndInlineTables [
+
+	| doc table source |
+	source := String lf join: #( '[s]' 'a.b = 0xff' 'v = {x=1, y=0xf} # keep' ).
+	doc := TOMLDocument fromString: source.
+	table := doc at: #( s ).
+	(table at: 'v') at: 'x' put: 2.
+	doc at: #( s ) put: table.
+	self assert: doc contents equals: (source copyReplaceAll: 'x=1' with: 'x=2')
+]
+
+{ #category : 'tests' }
+TOMLDocumentTest >> testPutBackRepeatedTables [
+
+	| source doc tables |
+	source := String lf join: #( '[[s]]' 'items = [' ' 1, # one' ']' '[[s]]' 'mask=0xff' ).
+	doc := TOMLCountingDocument fromString: source.
+	tables := doc at: #( s ).
+	tables second at: 'port' put: 2.
+	doc at: #( s ) put: tables.
+	self assert: doc contents equals: (source copyReplaceAll: 'mask' with: (String lf join: #( 'port = 2' 'mask' ))).
+	self assert: doc readCount equals: 2
+]
+
+{ #category : 'tests' }
+TOMLDocumentTest >> testPutBackTable [
+
+	| source doc table |
+	source := String crlf join:
+		          #( '[s]' 'port = 1' 'mask=0xFF' 'items = [' ' 1, # one' ']' 'when = 1979-05-27 07:32:00Z'
+		             'path = ''C:\dir''' 'text = """one' 'two"""' 'big = 1_000_000' 'f = +nan' ).
+	doc := TOMLCountingDocument fromString: source.
+	table := doc at: #( s ).
+	doc at: #( s ) put: table.
+	self assert: doc utf8Contents equals: source utf8Encoded.
+	self assert: doc readCount equals: 1.
+	table at: 'port' put: 2.
+	doc at: #( s ) put: table.
+	self assert: doc contents equals: (source copyReplaceAll: 'port = 1' with: 'port = 2').
+	self assert: doc readCount equals: 2
 ]
 
 { #category : 'tests' }
