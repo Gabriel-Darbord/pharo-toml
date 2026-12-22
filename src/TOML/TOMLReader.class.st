@@ -1,6 +1,8 @@
 "
 Read one TOML 1.1 document. Use parse: for text or parseUTF8: for bytes.
 The table definition state lives only during parsing, separate from the returned values.
+
+TOMLReader parse: 'name = ''Ada'''.
 "
 Class {
 	#name : 'TOMLReader',
@@ -10,7 +12,8 @@ Class {
 		'stream',
 		'root',
 		'current',
-		'kinds'
+		'kinds',
+		'document'
 	],
 	#category : 'TOML',
 	#package : 'TOML'
@@ -25,6 +28,12 @@ TOMLReader class >> parse: aString [
 { #category : 'reading' }
 TOMLReader class >> parseUTF8: bytes [
 
+	^ self parse: (self decodeUTF8: bytes)
+]
+
+{ #category : 'reading' }
+TOMLReader class >> decodeUTF8: bytes [
+
 	"Zinc discards U+FEFF even inside a string. Preserve it for the parser."
 	| text parts |
 	parts := #[239 187 191] split: bytes.
@@ -33,13 +42,13 @@ TOMLReader class >> parseUTF8: bytes [
 		on: ZnCharacterEncodingError
 		do: [ :error | TOMLParseError signal: error messageText ].
 	text utf8Encoded = bytes ifFalse: [ TOMLParseError signal: 'Invalid UTF-8' ].
-	^ self parse: text
+	^ text
 ]
 
 { #category : 'reading' }
 TOMLReader >> parse: aString [
 
-	source := aString copyReplaceAll: String crlf with: String lf.
+	source := aString.
 	stream := source readStream.
 	stream peekFor: (Character value: 16rFEFF).
 	kinds := IdentityDictionary new.
@@ -51,7 +60,7 @@ TOMLReader >> parse: aString [
 			ifFalse: [ self readPairInto: current ].
 		self skipSpaces.
 		self skipComment.
-		(stream atEnd or: [ stream peekFor: Character lf ]) ifFalse: [
+		(stream atEnd or: [ self consumeNewline ]) ifFalse: [
 			self fail: 'Expected end of line' ].
 		self skipLayout ].
 	^ root
@@ -68,7 +77,7 @@ TOMLReader >> fail: message at: position [
 
 	| line start |
 	line := 1.
-	start := 0.
+	start := (source beginsWith: (Character value: 16rFEFF) asString) ifTrue: [ 1 ] ifFalse: [ 0 ].
 	1 to: position do: [ :i |
 		(source at: i) = Character lf ifTrue: [
 			line := line + 1.
@@ -95,14 +104,14 @@ TOMLReader >> skipLayout [
 
 	[ self skipSpaces.
 	  self skipComment.
-	  stream peekFor: Character lf ] whileTrue
+	  self consumeNewline ] whileTrue
 ]
 
 { #category : 'scanning' }
 TOMLReader >> skipComment [
 
 	(stream peekFor: $#) ifFalse: [ ^ self ].
-	[ stream atEnd or: [ stream peek = Character lf ] ] whileFalse: [
+	[ stream atEnd or: [ self atNewline ] ] whileFalse: [
 		self checkCharacter.
 		stream next ]
 ]
@@ -123,14 +132,14 @@ TOMLReader >> readKey [
 	stream peek = $" ifTrue: [ ^ self readStringAllowMultiline: false ].
 	stream peek = $' ifTrue: [ ^ self readStringAllowMultiline: false ].
 	start := stream position.
-	[ stream atEnd not and: [ self isBareKeyCharacter: stream peek ] ]
+	[ stream atEnd not and: [ self class isBareKeyCharacter: stream peek ] ]
 		whileTrue: [ stream next ].
 	stream position = start ifTrue: [ self fail: 'Expected key' ].
 	^ source copyFrom: start + 1 to: stream position
 ]
 
 { #category : 'keys' }
-TOMLReader >> isBareKeyCharacter: char [
+TOMLReader class >> isBareKeyCharacter: char [
 
 	^ (char between: $a and: $z) or: [
 		  (char between: $A and: $Z) or: [
@@ -175,18 +184,25 @@ TOMLReader >> descendIn: parent key: key header: header at: start [
 { #category : 'tables' }
 TOMLReader >> readPairInto: table [
 
+	| pairStart valueStart |
+	pairStart := stream position + 1.
 	self readPathIn: table header: false then: [ :parent :key :start |
 		self expect: $=.
 		(parent includesKey: key) ifTrue: [
 			self fail: 'Duplicate key ', key at: start ].
 		self skipSpaces.
-		parent at: key put: self readValue ]
+		valueStart := stream position + 1.
+		parent at: key put: self readValue.
+		document ifNotNil: [
+			document record: key in: parent from: pairStart valueAt: valueStart
+				to: stream position inline: table ~~ current ] ]
 ]
 
 { #category : 'tables' }
 TOMLReader >> readHeader [
 
-	| array |
+	| array headerStart |
+	headerStart := stream position.
 	array := stream peekFor: $[.
 	current := self readPathIn: root header: true then: [ :parent :key :start |
 		           self expect: $].
@@ -194,7 +210,8 @@ TOMLReader >> readHeader [
 			           ifTrue: [
 				           self expect: $].
 				           self appendTableIn: parent key: key at: start ]
-			           ifFalse: [ self defineTableIn: parent key: key at: start ] ]
+			           ifFalse: [ self defineTableIn: parent key: key at: start ] ].
+	document ifNotNil: [ document header: current from: headerStart to: stream position ]
 ]
 
 { #category : 'tables' }
@@ -260,6 +277,7 @@ TOMLReader >> readInlineTable [
 	"Leave the inline root unregistered so later paths cannot extend it."
 	| table |
 	table := Dictionary new.
+	document ifNotNil: [ document inline: table after: stream position ].
 	self readItemsUntil: $} do: [ self readPairInto: table ].
 	^ table
 ]
@@ -285,7 +303,7 @@ TOMLReader >> readStringAllowMultiline: allowMultiline [
 	(stream peekFor: quote) ifTrue: [
 		(allowMultiline and: [ stream peekFor: quote ]) ifFalse: [ ^ '' ].
 		multi := true.
-		stream peekFor: Character lf ].
+		self consumeNewline ].
 	^ String streamContents: [ :out |
 		  self readStringOn: out quote: quote multiline: multi ]
 ]
@@ -302,9 +320,9 @@ TOMLReader >> readStringOn: out quote: quote multiline: multi [
 				(quote = $" and: [ stream peekFor: $\ ])
 					ifTrue: [ self readEscapeOn: out multiline: multi ]
 					ifFalse: [
-						(multi and: [ stream peek = Character lf ]) ifFalse: [
-							self checkCharacter ].
-						out nextPut: stream next ] ] ].
+						(multi and: [ self consumeNewline ])
+							ifTrue: [ out lf ]
+							ifFalse: [ self checkCharacter. out nextPut: stream next ] ] ] ].
 	self fail: 'Unterminated string'
 ]
 
@@ -326,8 +344,8 @@ TOMLReader >> readEscapeOn: out multiline: multi [
 	| char index |
 	(multi and: [ self startsContinuation ]) ifTrue: [
 		self skipSpaces.
-		self expect: Character lf.
-		[ self skipSpaces. stream peekFor: Character lf ] whileTrue.
+		self consumeNewline ifFalse: [ self fail: 'Expected newline' ].
+		[ self skipSpaces. self consumeNewline ] whileTrue.
 		^ self ].
 	char := stream next.
 	index := '"\btnfre' indexOf: char.
@@ -342,7 +360,7 @@ TOMLReader >> readEscapeOn: out multiline: multi [
 TOMLReader >> startsContinuation [
 
 	^ stream peek = Character space or: [
-		  stream peek = Character tab or: [ stream peek = Character lf ] ]
+		  stream peek = Character tab or: [ self atNewline ] ]
 ]
 
 { #category : 'strings' }
@@ -386,22 +404,28 @@ TOMLReader >> readNumber [
 		self expectWord: 'inf'.
 		^ negative ifTrue: [ Float infinity negated ] ifFalse: [ Float infinity ] ].
 	stream peek = $n ifTrue: [ self expectWord: 'nan'. ^ Float nan ].
-	whole := self readDigitsInBase: 10.
-	whole first = $0 ifTrue: [
-		whole size > 1 ifTrue: [ self fail: 'Leading zero' ].
-		signed ifFalse: [
-			(stream peekFor: $x) ifTrue: [ ^ self readIntegerInBase: 16 ].
-			(stream peekFor: $o) ifTrue: [ ^ self readIntegerInBase: 8 ].
-			(stream peekFor: $b) ifTrue: [ ^ self readIntegerInBase: 2 ] ] ].
+	(stream peekFor: $0)
+		ifTrue: [
+			whole := 0.
+			signed ifFalse: [
+				(stream peekFor: $x) ifTrue: [ ^ self readIntegerInBase: 16 ].
+				(stream peekFor: $o) ifTrue: [ ^ self readIntegerInBase: 8 ].
+				(stream peekFor: $b) ifTrue: [ ^ self readIntegerInBase: 2 ] ] ]
+		ifFalse: [ whole := self readIntegerInBase: 10 ].
 	^ self readDecimal: whole negative: negative
 ]
 
 { #category : 'numbers' }
 TOMLReader >> readIntegerInBase: base [
 
-	^ (self readDigitsInBase: base)
-		  inject: 0
-		  into: [ :value :digit | value * base + digit digitValue ]
+	"Accumulate digits directly. Most numeric values never need a token string."
+	| value |
+	value := 0.
+	[ (self hasDigitInBase: base) ifFalse: [ self fail: 'Expected digit' ].
+	  [ self hasDigitInBase: base ] whileTrue: [
+		  value := value * base + stream next digitValue ].
+	  stream peekFor: $_ ] whileTrue.
+	^ value
 ]
 
 { #category : 'numbers' }
@@ -417,10 +441,10 @@ TOMLReader >> readDecimal: whole negative: negative [
 		exponent := 'e', sign, (self readDigitsInBase: 10) ].
 	"Force a decimal point so even 1e0 and -0e0 are read as floats."
 	number := (fraction isNil and: [ exponent isNil ])
-		ifTrue: [ whole asInteger ]
+		ifTrue: [ whole ]
 		ifFalse: [
 			NumberParser
-				parse: whole, '.', (fraction ifNil: [ '0' ]), (exponent ifNil: [ '' ])
+				parse: whole asString, '.', (fraction ifNil: [ '0' ]), (exponent ifNil: [ '' ])
 				onError: [ :message | self fail: message ] ].
 	^ negative ifTrue: [ number negated ] ifFalse: [ number ]
 ]
@@ -516,4 +540,25 @@ TOMLReader >> readOffset [
 	minute := self readDigits: 2.
 	(hour > 23 or: [ minute > 59 ]) ifTrue: [ self fail: 'Invalid time offset' ].
 	^ Duration minutes: hour * 60 + minute * (negative ifTrue: [ -1 ] ifFalse: [ 1 ])
+]
+
+{ #category : 'reading' }
+TOMLReader >> index: aDocument [
+
+	document := aDocument
+]
+
+{ #category : 'scanning' }
+TOMLReader >> atNewline [
+
+	^ stream peek = Character lf or: [ stream peek = Character cr ]
+]
+
+{ #category : 'scanning' }
+TOMLReader >> consumeNewline [
+
+	(stream peekFor: Character cr) ifTrue: [
+		self expect: Character lf.
+		^ true ].
+	^ stream peekFor: Character lf
 ]

@@ -1,5 +1,7 @@
 "
 Load the reader and its SUnit tests.
+
+Metacello new baseline: 'TOML'; repository: 'github://Gabriel-Darbord/toml-pharo:main/src'; load: 'Tests'.
 "
 Class {
 	#name : 'BaselineOfTOML',
@@ -17,5 +19,6 @@ BaselineOfTOML >> baseline: spec [
 		spec
 			package: 'TOML';
 			package: 'TOML-Tests' with: [ spec requires: #( 'TOML' ) ];
-			group: 'default' with: #( 'TOML' 'TOML-Tests' ) ]
+			group: 'default' with: #( 'TOML' );
+			group: 'Tests' with: #( 'TOML-Tests' ) ]
 ]

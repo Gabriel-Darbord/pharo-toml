@@ -1,66 +1,57 @@
 # TOML for Pharo
 
-Read [TOML 1.1](https://toml.io/en/v1.1.0) in Pharo 13 and later.
+[![Pharo 13-15](https://img.shields.io/badge/Pharo-13--15-%23aac9ff.svg)](https://github.com/pharo-project/pharo)
+[![CI](https://github.com/Gabriel-Darbord/toml-pharo/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/Gabriel-Darbord/toml-pharo/actions/workflows/ci.yml)
+
+Read and write [TOML 1.1](https://toml.io/en/v1.1.0) in Pharo. Edit a
+configuration file while keeping the comments, blank lines and order of
+the other entries.
 
 ## Load
-
-Replace the path with the absolute path to this checkout's `src` directory.
-The default group includes the reader and its SUnit tests.
 
 ```smalltalk
 Metacello new
     baseline: 'TOML';
-    repository: 'tonel:///absolute/path/to/TOML/src';
+    repository: 'github://Gabriel-Darbord/toml-pharo:main/src';
     load
 ```
 
-## Read a document
+## Read
 
 ```smalltalk
-| config |
-config := TOMLReader parse: (String lf join: #(
-    '[server]'
-    'port = 8080'
-    'opens = 08:30' )).
-(config at: 'server') at: 'port'   "8080"
+| settings |
+settings := TOMLReader parse: '[server]', String lf, 'port = 8080'.
+(settings at: 'server') at: 'port'   "8080"
 ```
 
-Use `TOMLReader parseUTF8:` for a byte array, particularly when reading a file
-that may contain invalid UTF-8. Text input accepts LF and CRLF. Tables are
-dictionaries with string keys. Arrays are `Array` instances and arrays of
-tables are `OrderedCollection` instances.
+## Write
 
-| TOML value | Pharo value |
-| --- | --- |
-| Offset date-time | `DateAndTime` with the supplied offset |
-| Local date-time | `TOMLLocalDateTime` with `date` and `time` accessors |
-| Local date | `Date` |
-| Local time | `Time` |
+```smalltalk
+TOMLWriter write: (Dictionary new at: 'port' put: 8080; yourself)
+```
 
-A duplicate key or table signals `TOMLParseError`. Its `line` and `column`
-count from one and point to the conflicting key segment.
+## Edit
+
+```smalltalk
+| document |
+document := TOMLDocument fromString: 'port = 8080  # local'.
+document at: #('port') put: 9000.
+document contents   "port = 9000  # local"
+```
 
 ## Limits
 
-There is no writer or comment-preserving editor. Multiline strings use LF.
-Fractional seconds are truncated to nanoseconds. Pharo's `Time` cannot
-represent leap seconds. Floats use Pharo's `NumberParser` exponent limit.
+The writer chooses a layout for new documents. Use the editor to keep
+existing formatting. It edits keys and tables and has no separate command
+for moving comments. Times have nanosecond precision. Pharo's `Time`
+cannot represent leap seconds.
 
-## Check the reader
+## Documentation
 
-Run this from the checkout with a Pharo 13 VM named `pharo` on PATH,
-Bash, Git, curl, unzip and Go with toolchain downloads enabled.
-
-```sh
-./scripts/check
-```
-
-Set `PHARO_VM` to the VM executable if needed. Set `PHARO_VERSION` to the
-matching major version for a different VM, for example `14` or `15`.
-The command downloads a fresh image, loads the local baseline, runs
-`TOML-Tests`, and builds [toml-test at 96fd088](https://github.com/toml-lang/toml-test/tree/96fd088448ec0f4d9f061c730ed7854399c46faf).
-It checks the file list against `files-toml-1.1.0` and runs the Pharo
-decoder on all 218 valid and 502 invalid inputs. It removes the temporary
-image on exit.
-
-See [the parser comparison](COMPARISON.md) for the measurements behind the implementation.
+- [Read values and handle errors](docs/reading.md)
+- [Write a dictionary](docs/writing.md)
+- [Edit a file](docs/editing.md)
+- [Run the tests and toml-test](docs/testing.md)
+- [Performance and nesting depth](docs/performance.md)
+- [Comparison of existing parsers](docs/comparison.md)
+- [Changelog](CHANGELOG.md) and [MIT licence](LICENSE)

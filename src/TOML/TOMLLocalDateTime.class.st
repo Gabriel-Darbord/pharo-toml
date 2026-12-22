@@ -1,5 +1,7 @@
 "
 A calendar date and wall-clock time with no associated offset or time zone.
+
+TOMLLocalDateTime date: Date today time: Time now.
 "
 Class {
 	#name : 'TOMLLocalDateTime',

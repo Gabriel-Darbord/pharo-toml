@@ -21,11 +21,17 @@ cat > load.st <<'ST'
 Metacello new
 	baseline: 'TOML';
 	repository: 'tonel://', 'source-path' asFileReference contents;
-	load.
+	load: 'Tests'.
 Smalltalk snapshot: true andQuit: true.
 ST
 "$vm" --headless "$image" st --quit load.st
 "$vm" --headless "$image" test --fail-on-failure TOML-Tests
+
+if [[ ${1:-} == --unit ]]; then exit 0; fi
+if [[ ${1:-} == --benchmark ]]; then
+    "$vm" --headless "$image" st --quit "$root/scripts/benchmark.st"
+    exit 0
+fi
 
 git init -q suite
 git -C suite fetch -q --depth=1 https://github.com/toml-lang/toml-test.git "$revision"
@@ -33,17 +39,18 @@ git -C suite checkout -q --detach FETCH_HEAD
 (cd suite && go build -o ../toml-test ./cmd/toml-test)
 ./toml-test list -toml 1.1 > manifest
 diff -u suite/tests/files-toml-1.1.0 manifest
+"$vm" --headless "$image" st --quit "$root/scripts/documents.st"
 
 # toml-test splits the command on spaces. Keep paths in the environment.
 export vm image root
-cat > decoder <<'SH'
+cat > adapter <<'SH'
 #!/bin/sh
-"$vm" --headless "$image" st --quit "$root/scripts/decode.st"
+"$vm" --headless "$image" st --quit "$root/scripts/$1.st"
 case $? in
     0) exit 0 ;;
     3) exit 1 ;; # explicit TOMLParseError
     *) exit 2 ;; # VM or script failure, including on invalid fixtures
 esac
 SH
-chmod +x decoder
-./toml-test test -toml 1.1 -parallel 4 -timeout 15s -decoder ./decoder
+chmod +x adapter
+./toml-test test -toml 1.1 -parallel 4 -timeout 15s -decoder './adapter decode' -encoder './adapter encode'

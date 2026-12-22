@@ -1,5 +1,7 @@
 "
 Exercise the public value model and error positions independently of toml-test.
+
+TOMLReaderTest suite run.
 "
 Class {
 	#name : 'TOMLReaderTest',
@@ -140,4 +142,22 @@ TOMLReaderTest >> testUTF8 [
 	self assert: ((TOMLReader parseUTF8: text utf8Encoded) at: 'x') equals: bom, 'é'.
 	self should: [ TOMLReader parseUTF8: #[35 255] ] raise: TOMLParseError.
 	self should: [ TOMLReader parseUTF8: ('x=', bom, '1') utf8Encoded ] raise: TOMLParseError
+]
+
+{ #category : 'tests' }
+TOMLReaderTest >> testByteOrderMarkDoesNotCountAsColumn [
+
+	self assertInvalid: (Character value: 16rFEFF) asString, 'a={b=1,b=2}' line: 1 column: 8
+]
+
+{ #category : 'tests' }
+TOMLReaderTest >> testDepth [
+
+	| value text |
+	text := 'a=', (String new: 2000 withAll: $[), '1', (String new: 2000 withAll: $]).
+	value := TOMLReader parse: text.
+	self assert: (TOMLWriter write: value) equals: 'a = ', (text allButFirst: 2), String lf.
+	value := value at: 'a'.
+	2000 timesRepeat: [ value := value first ].
+	self assert: value equals: 1
 ]

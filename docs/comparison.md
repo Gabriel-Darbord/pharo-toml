@@ -1,6 +1,6 @@
 # Choosing a reader
 
-I ran the three candidates in Pharo 13.1 (471805b689) over every TOML
+The comparison ran the three candidates in Pharo 13.1 (471805b689) over every TOML
 input in the [1.1.0 manifest](https://github.com/toml-lang/toml-test/blob/96fd088448ec0f4d9f061c730ed7854399c46faf/tests/files-toml-1.1.0).
 Each row covers 218 valid and 502 invalid documents.
 
@@ -12,23 +12,23 @@ Each row covers 218 valid and 502 invalid documents.
 
 ## Method
 
-The comparison used a batch harness in a disposable image. I read each
+The comparison used a batch harness in a disposable image. The harness read each
 fixture as bytes, applied Pharo's `utf8Decoded` and sent `parse:` to each
-parser. For the two value readers I converted the returned values to tagged
+parser. For the two value readers the harness converted the returned values to tagged
 JSON and checked them with the pinned suite's `Test.CompareJSON`. A successful
 parse alone can hide a wrong type, offset, string or number. Invalid rejections
-include UTF-8, parser, date, time and ordinary `Error` signals. I counted
+include UTF-8, parser, date, time and ordinary `Error` signals. The table counts
 message, primitive, subscript and `ShouldNotImplement` failures separately.
 Pharo's built-in UTF-8 decoding drops embedded byte-order marks, so the
 candidate results include that limitation.
 
-- I loaded the MIT-licensed FileTree baseline and used the standard
+- The harness loaded the MIT-licensed FileTree baseline and used the standard
   `TomlReader`. It overwrites duplicate keys, merges local and offset
   date-times, and reverses the sign of negative offsets.
-- I loaded the MIT-licensed Egg parser alone as Tonel, adapting
+- The harness loaded the MIT-licensed Egg parser alone as Tonel, adapting
   `isAlphanumeric` to `isAlphaNumeric` and the read stream's `collection`
   to `contents`. It has no date or time production.
-- I loaded the generated TOML classes and visitor from Pharo-Enhancements
+- The harness loaded the generated TOML classes and visitor from Pharo-Enhancements
   with [SmaCCRuntime](https://github.com/j-brant/SmaCC/tree/8df2dcf0643c9cc08c450a16c415e05ba79fb2a1/src/BaselineOfSmaCCRuntime).
   `PeTOMLParser` returns a document node. A value builder and table definition
   checks would still be needed. The repository uses MIT and the grammar
@@ -36,6 +36,6 @@ candidate results include that limitation.
 
 Each candidate accepted over a fifth of the invalid inputs. Correcting those
 errors would require changes across token handling, values and table construction.
-I wrote a new reader without copying candidate code. It tracks implicit parents,
+The new reader uses no candidate code. It tracks implicit parents,
 dotted keys, explicit tables and table arrays separately while parsing. The
 returned dictionaries contain only application data.

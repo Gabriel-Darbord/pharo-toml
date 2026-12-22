@@ -1,5 +1,7 @@
 "
 A TOML syntax or definition error. Positions are one-based character coordinates.
+
+[ TOMLReader parse: 'x=' ] on: TOMLParseError do: [ :error | error column ].
 "
 Class {
 	#name : 'TOMLParseError',
