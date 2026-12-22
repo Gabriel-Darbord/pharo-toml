@@ -90,6 +90,13 @@ TOMLWriter >> fail: reason [
 ]
 
 { #category : 'private' }
+TOMLWriter >> failAt: keys reason: message [
+
+	path := keys.
+	self fail: message
+]
+
+{ #category : 'private' }
 TOMLWriter >> keysOf: table [
 
 	table isDictionary ifFalse: [ self fail: 'Expected a dictionary' ].
@@ -136,7 +143,7 @@ TOMLWriter >> writeChild: value [
 	| name |
 	name := '.' join: (path select: #isString thenCollect: [ :key | self class keyString: key ]).
 	value isDictionary ifTrue: [
-			self writeHeader: name array: false.
+			self writeHeader: name array: path last isInteger.
 			^ self writeTable: value ].
 	self visit: value do: [
 			value doWithIndex: [ :each :index |

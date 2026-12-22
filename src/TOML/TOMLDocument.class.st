@@ -37,27 +37,11 @@ TOMLDocument class >> on: fileReference [
 
 { #category : 'editing' }
 TOMLDocument >> add: path value: value [
-	"Find the nearest enclosing section. A dotted parent may not have a header."
 
-	| table scope keys assignment |
-	table := scope := root.
-	keys := OrderedCollection new.
-	path allButLastDo: [ :part |
-			table := table ifNotNil: [ table at: part ifAbsent: [ nil ] ].
-			keys add: part.
-			((headers includesKey: table) or: [ inlineTables includesKey: table ]) ifTrue: [
-					scope := table.
-					keys removeAll ] ].
-	keys add: path last.
-	(value isDictionary and: [ (inlineTables includesKey: scope) not and: [ path allSatisfy: #isString ] ]) ifTrue: [
-		^ self appendTable: value at: path ].
-	assignment := ('.' join: (keys collect: [ :key | TOMLWriter keyString: key ])) , ' = ' , (TOMLWriter valueString: value at: path).
-	inlineTables
-		at: scope
-		ifPresent: [ :offset | ^ self insert: assignment , (scope ifEmpty: [ '' ] ifNotEmpty: [ ', ' ]) after: offset ].
-	self insertLine: assignment after: (scope == root
-			 ifTrue: [ self firstCharacter - 1 ]
-			 ifFalse: [ (headers at: scope) last ])
+	self withScopeOf: path do: [ :scope :keys |
+			((inlineTables includesKey: scope) not and: [ value isDictionary or: [ TOMLWriter isTableArray: value ] ])
+				ifTrue: [ self appendTable: value at: path ]
+				ifFalse: [ self insertAssignment: (self assignmentFor: keys value: value at: path) in: scope ] ]
 ]
 
 { #category : 'editing' }
@@ -65,52 +49,35 @@ TOMLDocument >> appendTable: value at: path [
 
 	| text |
 	text := self section: value at: path.
-	self insertLine: (self localLines: text allButLast) after: source size
+	self insertLine: (self localLines: text allButLast) after: (self sectionEndFor: path)
+]
+
+{ #category : 'private' }
+TOMLDocument >> assignmentFor: keys value: value at: path [
+
+	^ String streamContents: [ :out |
+			  keys do: [ :key | out nextPutAll: (TOMLWriter keyString: key) ] separatedBy: [ out nextPut: $. ].
+			  out nextPutAll: ' = '.
+			  TOMLWriter new
+				  on: out;
+				  writeValue: value at: path ]
 ]
 
 { #category : 'accessing' }
 TOMLDocument >> at: path [
 
-	^ (self resolve: path) deepCopy
+	^ self copyValue: (self resolve: path)
 ]
 
-{ #category : 'editing' }
+{ #category : 'accessing' }
 TOMLDocument >> at: path put: value [
 
-	| parent field replacement |
-	self checkPath: path.
-	parent := self resolve: path allButLast.
-	parent isDictionary ifFalse: [ self error: 'Expected a table' ].
-	field := self field: path last in: parent.
-	field ifNotNil: [
-			replacement := TOMLWriter valueString: value at: path.
-			self replace: field valueRange with: replacement.
-			^ value ].
-	(value isDictionary and: [ path allSatisfy: #isString ]) ifTrue: [
-			parent at: path last ifPresent: [ :previous |
-					headers at: previous ifPresent: [ :header |
-							self
-								replaceTable: previous
-								header: header
-								at: path
-								with: value.
-							^ value ] ] ].
-	(parent includesKey: path last)
-		ifTrue: [
-				| copy |
-				copy := self class fromString: source.
-				copy remove: path.
-				copy add: path value: value.
-				self read: copy contents ]
-		ifFalse: [ self add: path value: value ].
+	| parent |
+	parent := self parentFor: path.
+	path last isInteger
+		ifTrue: [ self putTable: value in: parent at: path ]
+		ifFalse: [ self putKey: path in: parent value: value ].
 	^ value
-]
-
-{ #category : 'private' }
-TOMLDocument >> checkPath: path [
-
-	(path isString or: [ path isEmpty or: [ path last isString not ] ])
-		ifTrue: [ self error: 'Expected a path ending in a string key' ]
 ]
 
 { #category : 'private' }
@@ -119,7 +86,8 @@ TOMLDocument >> collect: key in: parent into: ranges [
 	| value |
 	value := parent at: key.
 	(self field: key in: parent) ifNotNil: [ :field |
-		^ ranges addAll: (field removalRangesIn: self) ].
+			ranges addAll: (field removalRangesIn: self).
+			^ self ].
 	value isDictionary
 		ifTrue: [ self collectTable: value into: ranges ]
 		ifFalse: [ value do: [ :table | self collectTable: table into: ranges ] ]
@@ -139,6 +107,29 @@ TOMLDocument >> contents [
 ]
 
 { #category : 'private' }
+TOMLDocument >> copyValue: value [
+	"Only the tables, arrays and strings in a parsed tree contain mutable data."
+
+	value isDictionary ifTrue: [
+			| result |
+			result := value copyEmpty.
+			value keysAndValuesDo: [ :key :each | result at: key copy put: (self copyValue: each) ].
+			^ result ].
+	(value isCollection and: [ value isString not ]) ifTrue: [ ^ value collect: [ :each | self copyValue: each ] ].
+	^ value copy
+]
+
+{ #category : 'private' }
+TOMLDocument >> editCopy: block [
+	"Publish a multi-step edit only after the entire result parses."
+
+	| copy |
+	copy := self class fromString: source.
+	block value: copy.
+	self read: copy contents
+]
+
+{ #category : 'private' }
 TOMLDocument >> field: key in: table [
 
 	^ (fields at: table ifAbsent: [ ^ nil ]) at: key ifAbsent: [ nil ]
@@ -148,7 +139,8 @@ TOMLDocument >> field: key in: table [
 TOMLDocument >> firstCharacter [
 
 	^ (source beginsWith: (Character value: 16rFEFF) asString)
-		  ifTrue: [ 2 ] ifFalse: [ 1 ]
+		  ifTrue: [ 2 ]
+		  ifFalse: [ 1 ]
 ]
 
 { #category : 'indexing' }
@@ -165,17 +157,20 @@ TOMLDocument >> inline: table after: offset [
 
 { #category : 'ranges' }
 TOMLDocument >> inlineRangesFrom: first to: last [
-
 	"Remove the following comma separately. A preceding comma can stay in TOML 1.1."
+
 	| cursor |
 	cursor := source readStream.
 	cursor position: last.
-	[ cursor peek = $# ifTrue: [ cursor upTo: Character lf ].
-	  cursor peek isSeparator or: [ cursor peek = $# ] ] whileTrue: [
-		cursor peek isSeparator ifTrue: [ cursor next ] ].
+	[
+		cursor peek = $# ifTrue: [ cursor upTo: Character lf ].
+		cursor peek isSeparator or: [ cursor peek = $# ] ] whileTrue: [ cursor peek isSeparator ifTrue: [ cursor next ] ].
 	^ cursor peek = $,
-		  ifTrue: [ { first to: last. cursor position + 1 to: cursor position + 1 } ]
-		  ifFalse: [ { first to: last } ]
+		  ifTrue: [
+				  {
+					  (first to: last).
+					  (cursor position + 1 to: cursor position + 1) } ]
+		  ifFalse: [ { (first to: last) } ]
 ]
 
 { #category : 'private' }
@@ -185,12 +180,36 @@ TOMLDocument >> insert: text after: offset [
 ]
 
 { #category : 'private' }
+TOMLDocument >> insertAssignment: assignment in: scope [
+
+	inlineTables
+		at: scope
+		ifPresent: [ :offset | ^ self insert: assignment , (scope ifEmpty: [ '' ] ifNotEmpty: [ ', ' ]) after: offset ].
+	self insertLine: assignment after: (scope == root
+			 ifTrue: [ self firstCharacter - 1 ]
+			 ifFalse: [ (headers at: scope) last ])
+]
+
+{ #category : 'private' }
 TOMLDocument >> insertLine: text after: offset [
 
 	| separator |
 	separator := (offset >= self firstCharacter and: [ (source at: offset) ~= Character lf ])
-		ifTrue: [ self newline ] ifFalse: [ '' ].
-	self insert: separator, text, self newline after: offset
+		             ifTrue: [ self newline ]
+		             ifFalse: [ '' ].
+	self
+		insert: (String streamContents: [ :out |
+					 out
+						 nextPutAll: separator;
+						 nextPutAll: text;
+						 nextPutAll: self newline ])
+		after: offset
+]
+
+{ #category : 'testing' }
+TOMLDocument >> isSectionArray: value [
+
+	^ (TOMLWriter isTableArray: value) and: [ headers includesKey: value first ]
 ]
 
 { #category : 'ranges' }
@@ -198,8 +217,7 @@ TOMLDocument >> linesFrom: first to: last [
 
 	| start stop |
 	start := first.
-	[ start > self firstCharacter and: [ (source at: start - 1) ~= Character lf ] ]
-		whileTrue: [ start := start - 1 ].
+	[ start > self firstCharacter and: [ (source at: start - 1) ~= Character lf ] ] whileTrue: [ start := start - 1 ].
 	stop := source indexOf: Character lf startingAt: last ifAbsent: [ source size ].
 	^ start to: stop
 ]
@@ -213,7 +231,48 @@ TOMLDocument >> localLines: text [
 { #category : 'private' }
 TOMLDocument >> newline [
 
-	^ (source includes: Character cr) ifTrue: [ String crlf ] ifFalse: [ String lf ]
+	^ (source includes: Character cr)
+		  ifTrue: [ String crlf ]
+		  ifFalse: [ String lf ]
+]
+
+{ #category : 'private' }
+TOMLDocument >> parentFor: path [
+
+	| parent |
+	(path isString or: [ path isEmpty ]) ifTrue: [ self error: 'Expected a nonempty path' ].
+	parent := self resolve: path allButLast.
+	path last isInteger ifTrue: [
+			(self isSectionArray: parent) ifFalse: [ self error: 'Expected an array of table sections' ].
+			^ parent ].
+	(parent isDictionary and: [ path last isString ]) ifFalse: [ self error: 'Expected a string key in a table' ].
+	^ parent
+]
+
+{ #category : 'editing' }
+TOMLDocument >> putKey: path in: parent value: value [
+
+	| previous |
+	(self field: path last in: parent) ifNotNil: [ :field |
+		^ self replace: field valueRange with: (TOMLWriter valueString: value at: path) ].
+	previous := parent at: path last ifAbsent: [ ^ self add: path value: value ].
+	((headers includesKey: previous) and: [ value isDictionary ]) ifTrue: [ ^ self updateTableAt: path with: value ].
+	((self isSectionArray: previous) and: [ TOMLWriter isTableArray: value ]) ifTrue: [ ^ self updateArrayAt: path with: value ].
+	self editCopy: [ :copy |
+			copy
+				remove: path;
+				add: path value: value ]
+]
+
+{ #category : 'editing' }
+TOMLDocument >> putTable: value in: tables at: path [
+
+	| index |
+	index := path last.
+	(index between: 1 and: tables size + 1) ifFalse: [ tables errorSubscriptBounds: index ].
+	value isDictionary ifFalse: [ TOMLWriter new failAt: path reason: 'Expected a dictionary' ].
+	index > tables size ifTrue: [ ^ self appendTable: value at: path ].
+	self updateTableAt: path with: value
 ]
 
 { #category : 'indexing' }
@@ -223,7 +282,9 @@ TOMLDocument >> read: text [
 	fields := IdentityDictionary new.
 	headers := IdentityDictionary new.
 	inlineTables := IdentityDictionary new.
-	root := TOMLReader new index: self; parse: source
+	root := TOMLReader new
+		        index: self;
+		        parse: source
 ]
 
 { #category : 'indexing' }
@@ -236,44 +297,30 @@ TOMLDocument >> record: field for: key in: table [
 TOMLDocument >> remove: path [
 
 	| parent ranges |
-	self checkPath: path.
-	parent := self resolve: path allButLast.
+	parent := self parentFor: path.
 	ranges := OrderedCollection new.
 	self collect: path last in: parent into: ranges.
-	self replaceRanges: ranges at: nil with: ''
+	self removeRanges: ranges
+]
+
+{ #category : 'private' }
+TOMLDocument >> removeRanges: ranges [
+
+	| next |
+	next := 1.
+	ranges sort: [ :a :b | a first < b first ].
+	self update: (String streamContents: [ :out |
+				 ranges do: [ :range |
+						 out nextPutAll: (source copyFrom: next to: range first - 1).
+
+						 next := range last + 1 ].
+				 out nextPutAll: (source copyFrom: next to: source size) ])
 ]
 
 { #category : 'private' }
 TOMLDocument >> replace: range with: text [
 
 	self update: (source copyReplaceFrom: range first to: range last with: text)
-]
-
-{ #category : 'private' }
-TOMLDocument >> replaceRanges: ranges at: target with: replacement [
-
-	| next |
-	next := 1.
-	ranges sort: [ :a :b | a first < b first ].
-	self update: (String streamContents: [ :out |
-		ranges do: [ :range |
-			out nextPutAll: (source copyFrom: next to: range first - 1).
-			range == target ifTrue: [ out nextPutAll: replacement ].
-			next := range last + 1 ].
-		out nextPutAll: (source copyFrom: next to: source size) ])
-]
-
-{ #category : 'private' }
-TOMLDocument >> replaceTable: previous header: header at: path with: value [
-	"Keep the original header, including its spelling and any comment."
-
-	| ranges body replacement |
-	ranges := OrderedCollection new.
-	self collectTable: previous into: ranges.
-	body := (self section: value at: path) copyAfter: Character lf.
-	replacement := source copyFrom: header first to: header last.
-	(body isNotEmpty and: [ replacement last ~= Character lf ]) ifTrue: [ replacement := replacement , self newline ].
-	self replaceRanges: ranges at: header with: replacement , (self localLines: body)
 ]
 
 { #category : 'private' }
@@ -286,24 +333,82 @@ TOMLDocument >> resolve: path [
 TOMLDocument >> section: value at: path [
 
 	^ String streamContents: [ :stream |
-		  TOMLWriter new on: stream; writeSection: value at: path ]
+			  TOMLWriter new
+				  on: stream;
+				  writeSection: value at: path ]
+]
+
+{ #category : 'ranges' }
+TOMLDocument >> sectionEndFor: path [
+	"Stay inside the selected parent even when a later array element follows."
+
+	| index ranges anchor |
+	index := path findLast: #isInteger.
+	index = 0 ifTrue: [ ^ source size ].
+	anchor := index = path size
+		          ifTrue: [ (self resolve: path allButLast) last ]
+		          ifFalse: [ self resolve: (path first: index) ].
+	ranges := OrderedCollection new.
+	self collectTable: anchor into: ranges.
+	^ ranges max: #last
 ]
 
 { #category : 'private' }
 TOMLDocument >> update: text [
-
 	"Rebuild all positions after each edit. Restore the old index on failure."
+
 	| old |
 	old := source.
-	[ self read: text ] on: TOMLParseError do: [ :error |
-		self read: old.
-		error pass ]
+	[ self read: text ]
+		on: TOMLParseError
+		do: [ :error |
+				self read: old.
+				error pass ]
+]
+
+{ #category : 'editing' }
+TOMLDocument >> updateArrayAt: path with: tables [
+
+	| oldSize |
+	oldSize := (self resolve: path) size.
+	self editCopy: [ :copy |
+			oldSize to: tables size + 1 by: -1 do: [ :i | copy remove: (path copyWith: i) ].
+			tables doWithIndex: [ :table :index | copy at: (path copyWith: index) put: table ] ]
+]
+
+{ #category : 'editing' }
+TOMLDocument >> updateTableAt: path with: table [
+	"Validate even cyclic input before walking it. Keep assignments and their comments in place."
+
+	| previous |
+	TOMLWriter valueString: table at: path.
+	previous := self resolve: path.
+	self editCopy: [ :copy |
+			previous keysDo: [ :key | (table includesKey: key) ifFalse: [ copy remove: (path copyWith: key) ] ].
+			table keysAndValuesDo: [ :key :value | copy at: (path copyWith: key) put: value ] ]
 ]
 
 { #category : 'accessing' }
 TOMLDocument >> utf8Contents [
 
 	^ source utf8Encoded
+]
+
+{ #category : 'private' }
+TOMLDocument >> withScopeOf: path do: block [
+	"Find the nearest enclosing section. A dotted parent may not have a header."
+
+	| table scope keys |
+	table := scope := root.
+	keys := OrderedCollection new.
+	path allButLastDo: [ :part |
+			table := table ifNotNil: [ table at: part ifAbsent: [ nil ] ].
+			keys add: part.
+			((headers includesKey: table) or: [ inlineTables includesKey: table ]) ifTrue: [
+					scope := table.
+					keys removeAll ] ].
+	keys add: path last.
+	block value: scope value: keys
 ]
 
 { #category : 'writing' }
@@ -314,7 +419,10 @@ TOMLDocument >> writeTo: fileReference [
 	handle := fileReference openWritable: true.
 	[
 		bytes ifNotEmpty: [
-			handle at: 1 write: bytes startingAt: 1 count: bytes size ].
-		handle size > bytes size ifTrue: [ handle truncateTo: bytes size ]
-	] ensure: [ handle close ]
+				handle
+					at: 1
+					write: bytes
+					startingAt: 1
+					count: bytes size ].
+		handle size > bytes size ifTrue: [ handle truncateTo: bytes size ] ] ensure: [ handle close ]
 ]

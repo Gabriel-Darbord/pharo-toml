@@ -27,4 +27,26 @@ stays in place. Removing an assignment removes its line, including a comment
 on that line. Separate comment lines and blank lines stay in the document.
 
 New keys go at the start of their table. New sections go at the end of the
-document. Each edit parses the result again to refresh the positions.
+document or inside the selected parent table. Each edit parses the result
+again to refresh the positions. If a value cannot be written, the error
+includes its full path, such as `$.servers[2].port`.
+
+## Arrays of tables
+
+For repeated `[[servers]]` sections, a path can end in a one-based index.
+The following example assumes two servers.
+
+```smalltalk
+document at: #('servers' 2) put: (Dictionary new at: 'port' put: 9000; yourself).
+document at: #('servers' 3) put: (Dictionary new at: 'port' put: 9001; yourself).
+document remove: #('servers' 1).
+```
+
+The first edit replaces the second table. The next index appends a table.
+Removing a table also removes its child sections. Later indices move down
+by one. Replacing the whole collection matches tables by position. Existing
+headers and comments on retained assignments stay in place.
+
+A new nonempty collection of dictionaries becomes repeated sections.
+Inside an inline table it stays inline. To change the length of an inline
+array, replace its value at the key.

@@ -53,4 +53,7 @@ case $? in
 esac
 SH
 chmod +x adapter
-./toml-test test -toml 1.1 -parallel 4 -timeout 15s -decoder './adapter decode' -encoder './adapter encode'
+# Concurrent Pharo 15 script imports can fail while flushing the same changes file.
+jobs=4
+if [[ $version == 15 ]]; then jobs=1; fi
+./toml-test test -toml 1.1 -parallel "$jobs" -timeout 15s -decoder './adapter decode' -encoder './adapter encode'
