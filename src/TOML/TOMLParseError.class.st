@@ -15,15 +15,15 @@ Class {
 }
 
 { #category : 'accessing' }
-TOMLParseError >> line [
-
-	^ line
-]
-
-{ #category : 'accessing' }
 TOMLParseError >> column [
 
 	^ column
+]
+
+{ #category : 'accessing' }
+TOMLParseError >> line [
+
+	^ line
 ]
 
 { #category : 'signalling' }
@@ -31,5 +31,8 @@ TOMLParseError >> signal: aString line: lineNumber column: columnNumber [
 
 	line := lineNumber.
 	column := columnNumber.
-	self signal: aString, ' at line ', line asString, ', column ', column asString
+	self signal: ('{1} at line {2}, column {3}' format: {
+				 aString.
+				 line.
+				 column })
 ]

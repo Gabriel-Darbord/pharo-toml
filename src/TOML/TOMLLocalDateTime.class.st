@@ -20,11 +20,10 @@ TOMLLocalDateTime class >> date: aDate time: aTime [
 	^ self new initializeDate: aDate time: aTime
 ]
 
-{ #category : 'initialization' }
-TOMLLocalDateTime >> initializeDate: aDate time: aTime [
+{ #category : 'comparing' }
+TOMLLocalDateTime >> = other [
 
-	date := aDate.
-	time := aTime
+	^ self class = other class and: [ date = other date and: [ time = other time ] ]
 ]
 
 { #category : 'accessing' }
@@ -33,21 +32,21 @@ TOMLLocalDateTime >> date [
 	^ date
 ]
 
-{ #category : 'accessing' }
-TOMLLocalDateTime >> time [
-
-	^ time
-]
-
-{ #category : 'comparing' }
-TOMLLocalDateTime >> = other [
-
-	^ self class = other class and: [
-		  date = other date and: [ time = other time ] ]
-]
-
 { #category : 'comparing' }
 TOMLLocalDateTime >> hash [
 
 	^ date hash bitXor: time hash
+]
+
+{ #category : 'initialization' }
+TOMLLocalDateTime >> initializeDate: aDate time: aTime [
+
+	date := aDate.
+	time := aTime
+]
+
+{ #category : 'accessing' }
+TOMLLocalDateTime >> time [
+
+	^ time
 ]

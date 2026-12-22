@@ -25,15 +25,15 @@ TOMLField >> from: first valueAt: valueIndex to: last inline: isInline [
 	inline := isInline
 ]
 
+{ #category : 'editing' }
+TOMLField >> removalRangesIn: document [
+
+	inline ifFalse: [ ^ { (document linesFrom: start to: stop) } ].
+	^ document inlineRangesFrom: start to: stop
+]
+
 { #category : 'accessing' }
 TOMLField >> valueRange [
 
 	^ valueStart to: stop
-]
-
-{ #category : 'editing' }
-TOMLField >> removalRangesIn: document [
-
-	inline ifFalse: [ ^ { document linesFrom: start to: stop } ].
-	^ document inlineRangesFrom: start to: stop
 ]
