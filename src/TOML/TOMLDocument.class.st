@@ -37,28 +37,27 @@ TOMLDocument class >> on: fileReference [
 
 { #category : 'editing' }
 TOMLDocument >> add: path value: value [
-
 	"Find the nearest enclosing section. A dotted parent may not have a header."
+
 	| table scope keys assignment |
 	table := scope := root.
 	keys := OrderedCollection new.
 	path allButLastDo: [ :part |
-		table := table ifNotNil: [ table at: part ifAbsent: [ nil ] ].
-		keys add: part.
-		((headers includesKey: table) or: [ inlineTables includesKey: table ]) ifTrue: [
-			scope := table.
-			keys removeAll ] ].
+			table := table ifNotNil: [ table at: part ifAbsent: [ nil ] ].
+			keys add: part.
+			((headers includesKey: table) or: [ inlineTables includesKey: table ]) ifTrue: [
+					scope := table.
+					keys removeAll ] ].
 	keys add: path last.
-	(value isDictionary and: [
-		(inlineTables includesKey: scope) not and: [ path allSatisfy: #isString ] ]) ifTrue: [
+	(value isDictionary and: [ (inlineTables includesKey: scope) not and: [ path allSatisfy: #isString ] ]) ifTrue: [
 		^ self appendTable: value at: path ].
-	assignment := ('.' join: (keys collect: [ :key | TOMLWriter keyString: key ])),
-	              ' = ', (TOMLWriter valueString: value).
-	inlineTables at: scope ifPresent: [ :offset |
-		^ self insert: assignment, (scope ifEmpty: [ '' ] ifNotEmpty: [ ', ' ]) after: offset ].
+	assignment := ('.' join: (keys collect: [ :key | TOMLWriter keyString: key ])) , ' = ' , (TOMLWriter valueString: value at: path).
+	inlineTables
+		at: scope
+		ifPresent: [ :offset | ^ self insert: assignment , (scope ifEmpty: [ '' ] ifNotEmpty: [ ', ' ]) after: offset ].
 	self insertLine: assignment after: (scope == root
-		ifTrue: [ self firstCharacter - 1 ]
-		ifFalse: [ (headers at: scope) last ])
+			 ifTrue: [ self firstCharacter - 1 ]
+			 ifFalse: [ (headers at: scope) last ])
 ]
 
 { #category : 'editing' }
@@ -84,21 +83,25 @@ TOMLDocument >> at: path put: value [
 	parent isDictionary ifFalse: [ self error: 'Expected a table' ].
 	field := self field: path last in: parent.
 	field ifNotNil: [
-		replacement := TOMLWriter valueString: value.
-		self replace: field valueRange with: replacement.
-		^ value ].
+			replacement := TOMLWriter valueString: value at: path.
+			self replace: field valueRange with: replacement.
+			^ value ].
 	(value isDictionary and: [ path allSatisfy: #isString ]) ifTrue: [
-		parent at: path last ifPresent: [ :previous |
-			headers at: previous ifPresent: [ :header |
-				self replaceTable: previous header: header at: path with: value.
-				^ value ] ] ].
+			parent at: path last ifPresent: [ :previous |
+					headers at: previous ifPresent: [ :header |
+							self
+								replaceTable: previous
+								header: header
+								at: path
+								with: value.
+							^ value ] ] ].
 	(parent includesKey: path last)
 		ifTrue: [
-			| copy |
-			copy := self class fromString: source.
-			copy remove: path.
-			copy add: path value: value.
-			self read: copy contents ]
+				| copy |
+				copy := self class fromString: source.
+				copy remove: path.
+				copy add: path value: value.
+				self read: copy contents ]
 		ifFalse: [ self add: path value: value ].
 	^ value
 ]
@@ -262,16 +265,15 @@ TOMLDocument >> replaceRanges: ranges at: target with: replacement [
 
 { #category : 'private' }
 TOMLDocument >> replaceTable: previous header: header at: path with: value [
-
 	"Keep the original header, including its spelling and any comment."
+
 	| ranges body replacement |
 	ranges := OrderedCollection new.
 	self collectTable: previous into: ranges.
 	body := (self section: value at: path) copyAfter: Character lf.
 	replacement := source copyFrom: header first to: header last.
-	(body notEmpty and: [ replacement last ~= Character lf ]) ifTrue: [
-		replacement := replacement, self newline ].
-	self replaceRanges: ranges at: header with: replacement, (self localLines: body)
+	(body isNotEmpty and: [ replacement last ~= Character lf ]) ifTrue: [ replacement := replacement , self newline ].
+	self replaceRanges: ranges at: header with: replacement , (self localLines: body)
 ]
 
 { #category : 'private' }

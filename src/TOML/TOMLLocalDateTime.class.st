@@ -50,3 +50,9 @@ TOMLLocalDateTime >> time [
 
 	^ time
 ]
+
+{ #category : 'writing' }
+TOMLLocalDateTime >> tomlWriteOn: aWriter [
+
+	aWriter writeLocalDateTime: self
+]

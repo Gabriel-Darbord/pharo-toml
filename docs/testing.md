@@ -21,5 +21,5 @@ Only a parser rejection gets the expected error status. The command removes
 the image and checkout on exit.
 
 Linux CI runs the full check on Pharo 14 and SUnit on Pharo 13. The
-optional workflow tests development Pharo 15 separately. The required
+optional workflow runs the full check on development Pharo 15. The required
 check is **All jobs passed**.

@@ -22,6 +22,25 @@ TOMLDocumentTest >> testDottedAndRepeated [
 ]
 
 { #category : 'tests' }
+TOMLDocumentTest >> testEditErrorPaths [
+
+	| doc |
+	doc := TOMLDocument fromString: (String lf join: #( '[server]' 'port=1' )).
+	#( 'new' 'port' ) do: [ :key |
+			self
+				should: [
+						doc
+							at: {
+									'server'.
+									key }
+							put: nil ]
+				raise: TOMLWriteError
+				withExceptionDo: [ :e |
+				self assert: e messageText equals: ('Unsupported value of class UndefinedObject at $.server.{1}' format: { key }) ] ].
+	self assert: (doc at: #( 'server' 'port' )) equals: 1
+]
+
+{ #category : 'tests' }
 TOMLDocumentTest >> testInline [
 
 	| doc |
