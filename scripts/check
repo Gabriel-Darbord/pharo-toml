@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# Run in a disposable image so the caller's image and changes file stay untouched.
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+vm=$(command -v "${PHARO_VM:-pharo}") || { echo "Set PHARO_VM to a Pharo VM executable" >&2; exit 1; }
+[[ $vm = /* ]] || vm=$PWD/$vm
+version=${PHARO_VERSION:-13}
+revision=96fd088448ec0f4d9f061c730ed7854399c46faf
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cd "$work"
+curl -fsSL "https://files.pharo.org/image/${version}0/latest-64.zip" -o image.zip
+unzip -q image.zip
+images=(*.image)
+image=${images[0]}
+echo "Loading $image"
+# Pass the absolute path as data, including any spaces or quotes.
+printf '%s' "$root/src" > source-path
+"$vm" --headless "$image" eval --save "
+Metacello new
+	baseline: 'TOML';
+	repository: 'tonel://', 'source-path' asFileReference contents;
+	load: 'Tests'."
+"$vm" --headless "$image" test --fail-on-failure TOML-Tests
+
+if [[ ${1:-} == --unit ]]; then exit 0; fi
+if [[ ${1:-} == --benchmark ]]; then
+    "$vm" --headless "$image" eval "$(<"$root/scripts/benchmark.st") Smalltalk exit: 0"
+    exit 0
+fi
+
+git init -q suite
+git -C suite fetch -q --depth=1 https://github.com/toml-lang/toml-test.git "$revision"
+git -C suite checkout -q --detach FETCH_HEAD
+(cd suite && go build -o ../toml-test ./cmd/toml-test)
+./toml-test list -toml 1.1 > manifest
+diff -u suite/tests/files-toml-1.1.0 manifest
+"$vm" --headless "$image" eval "$(<"$root/scripts/documents.st") Smalltalk exit: 0"
+
+# Pharo 15's file importer can fail while flushing the changes file.
+# Evaluate the scripts directly and exit before eval prints a second result.
+decode=$(<"$root/scripts/decode.st")
+encode=$(<"$root/scripts/encode.st")
+export vm image decode encode
+cat > adapter <<'SH'
+#!/bin/sh
+case $1 in
+    decode) script=$decode ;;
+    encode) script=$encode ;;
+    *) exit 2 ;;
+esac
+"$vm" --headless "$image" eval "$script Smalltalk exit: 0"
+case $? in
+    0) exit 0 ;;
+    3) exit 1 ;; # explicit TOMLParseError
+    *) exit 2 ;; # VM or script failure, including on invalid fixtures
+esac
+SH
+chmod +x adapter
+./toml-test test -toml 1.1 -parallel 4 -timeout 15s -decoder './adapter decode' -encoder './adapter encode'

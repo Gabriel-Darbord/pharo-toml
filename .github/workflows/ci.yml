@@ -1,0 +1,44 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    uses: ./.github/workflows/changes.yml
+
+  tests:
+    needs: changes
+    if: needs.changes.outputs.pharo == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        pharo: [13, 14]
+    name: Pharo ${{ matrix.pharo }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run SUnit and check conformance on Pharo 14
+        env:
+          PHARO_VERSION: ${{ matrix.pharo }}
+        run: |
+          if [ "$PHARO_VERSION" = 14 ]; then
+            ./scripts/linux-check
+          else
+            ./scripts/linux-check --unit
+          fi
+
+  gate:
+    name: All jobs passed
+    needs: [changes, tests]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.changes.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}" = true
