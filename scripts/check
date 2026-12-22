@@ -17,19 +17,16 @@ image=${images[0]}
 echo "Loading $image"
 # Pass the absolute path as data, including any spaces or quotes.
 printf '%s' "$root/src" > source-path
-cat > load.st <<'ST'
+"$vm" --headless "$image" eval --save "
 Metacello new
 	baseline: 'TOML';
 	repository: 'tonel://', 'source-path' asFileReference contents;
-	load: 'Tests'.
-Smalltalk snapshot: true andQuit: true.
-ST
-"$vm" --headless "$image" st --quit load.st
+	load: 'Tests'."
 "$vm" --headless "$image" test --fail-on-failure TOML-Tests
 
 if [[ ${1:-} == --unit ]]; then exit 0; fi
 if [[ ${1:-} == --benchmark ]]; then
-    "$vm" --headless "$image" st --quit "$root/scripts/benchmark.st"
+    "$vm" --headless "$image" eval "$(<"$root/scripts/benchmark.st") Smalltalk exit: 0"
     exit 0
 fi
 
@@ -39,13 +36,21 @@ git -C suite checkout -q --detach FETCH_HEAD
 (cd suite && go build -o ../toml-test ./cmd/toml-test)
 ./toml-test list -toml 1.1 > manifest
 diff -u suite/tests/files-toml-1.1.0 manifest
-"$vm" --headless "$image" st --quit "$root/scripts/documents.st"
+"$vm" --headless "$image" eval "$(<"$root/scripts/documents.st") Smalltalk exit: 0"
 
-# toml-test splits the command on spaces. Keep paths in the environment.
-export vm image root
+# Pharo 15's file importer can fail while flushing the changes file.
+# Evaluate the scripts directly and exit before eval prints a second result.
+decode=$(<"$root/scripts/decode.st")
+encode=$(<"$root/scripts/encode.st")
+export vm image decode encode
 cat > adapter <<'SH'
 #!/bin/sh
-"$vm" --headless "$image" st --quit "$root/scripts/$1.st"
+case $1 in
+    decode) script=$decode ;;
+    encode) script=$encode ;;
+    *) exit 2 ;;
+esac
+"$vm" --headless "$image" eval "$script Smalltalk exit: 0"
 case $? in
     0) exit 0 ;;
     3) exit 1 ;; # explicit TOMLParseError
@@ -53,7 +58,4 @@ case $? in
 esac
 SH
 chmod +x adapter
-# Concurrent Pharo 15 script imports can fail while flushing the same changes file.
-jobs=4
-if [[ $version == 15 ]]; then jobs=1; fi
-./toml-test test -toml 1.1 -parallel "$jobs" -timeout 15s -decoder './adapter decode' -encoder './adapter encode'
+./toml-test test -toml 1.1 -parallel 4 -timeout 15s -decoder './adapter decode' -encoder './adapter encode'
