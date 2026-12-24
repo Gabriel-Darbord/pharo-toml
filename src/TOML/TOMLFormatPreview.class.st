@@ -85,18 +85,17 @@ TOMLFormatPreview >> diffFor: name [
 
 { #category : 'accessing' }
 TOMLFormatPreview >> firstChange [
-	"Answer the line and the column of the first change as a point, or nil."
+	"Answer the line and the column of the first change as a point, or nil. Like in a parse error, a byte order mark takes no column."
 
-	| lines column |
+	| line start |
 	replacements ifEmpty: [ ^ nil ].
-	lines := column := 1.
+	line := 1.
+	start := (source beginsWith: (Character value: 16rFEFF) asString) asBit.
 	1 to: replacements first key first - 1 do: [ :i |
-			(source at: i) = Character lf
-				ifTrue: [
-						lines := lines + 1.
-						column := 1 ]
-				ifFalse: [ column := column + 1 ] ].
-	^ lines @ column
+			(source at: i) = Character lf ifTrue: [
+					line := line + 1.
+					start := i ] ].
+	^ line @ (replacements first key first - start)
 ]
 
 { #category : 'testing' }

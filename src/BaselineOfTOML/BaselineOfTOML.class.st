@@ -20,7 +20,10 @@ BaselineOfTOML >> baseline: spec [
 	spec for: #common do: [
 			spec
 				package: 'TOML';
+				package: 'TOML-Command' with: [ spec requires: #( 'TOML' ) ];
 				package: 'TOML-Tests' with: [ spec requires: #( 'TOML' ) ];
+				package: 'TOML-Command-Tests' with: [ spec requires: #( 'TOML-Command' ) ];
 				group: 'default' with: #( 'TOML' );
-				group: 'Tests' with: #( 'TOML-Tests' ) ]
+				group: 'Command' with: #( 'TOML-Command' );
+				group: 'Tests' with: #( 'TOML-Tests' 'TOML-Command-Tests' ) ]
 ]

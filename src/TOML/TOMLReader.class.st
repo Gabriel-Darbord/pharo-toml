@@ -27,9 +27,22 @@ TOMLReader class >> decodeUTF8: bytes [
 	parts := #[ 239 187 191 ] split: bytes.
 	text := [ (Character value: 16rFEFF) asString join: (parts collect: #utf8Decoded) ]
 		        on: ZnCharacterEncodingError
-		        do: [ :error | TOMLParseError signal: error messageText ].
-	text utf8Encoded = bytes ifFalse: [ TOMLParseError signal: 'Invalid UTF-8' ].
+		        do: [ ^ self failDecoding: bytes ].
+	text utf8Encoded = bytes ifFalse: [ ^ self failDecoding: bytes ].
 	^ text
+]
+
+{ #category : 'private' }
+TOMLReader class >> failDecoding: bytes [
+	"Find the first invalid sequence. The text before it gives the line and the column."
+
+	| index size text start |
+	index := 1.
+	[ (size := self sizeOfCharacterAt: index in: bytes) > 0 ] whileTrue: [ index := index + size ].
+	text := self decodeUTF8: (bytes first: index - 1).
+	start := text lastIndexOf: Character lf.
+	(start = 0 and: [ text beginsWith: (Character value: 16rFEFF) asString ]) ifTrue: [ start := 1 ].
+	TOMLParseError new signal: 'Invalid UTF-8' line: (text occurrencesOf: Character lf) + 1 column: text size - start + 1
 ]
 
 { #category : 'keys' }
@@ -48,6 +61,26 @@ TOMLReader class >> parse: aString [
 TOMLReader class >> parseUTF8: bytes [
 
 	^ self parse: (self decodeUTF8: bytes)
+]
+
+{ #category : 'private' }
+TOMLReader class >> sizeOfCharacterAt: index in: bytes [
+	"Answer 0 at the end and for an invalid sequence: a wrong or missing byte, a longer form than needed, a surrogate or a code point above 10FFFF."
+
+	| size code |
+	code := bytes at: index ifAbsent: [ ^ 0 ].
+	code < 16r80 ifTrue: [ ^ 1 ].
+	size := #( 16rC0 16rE0 16rF0 16rF8 ) findFirst: [ :limit | code < limit ].
+	size < 2 ifTrue: [ ^ 0 ].
+	code := code bitAnd: (16rFF bitShift: 0 - size - 1).
+	index + 1 to: index + size - 1 do: [ :i |
+			| byte |
+			byte := bytes at: i ifAbsent: [ ^ 0 ].
+			(byte bitAnd: 16rC0) = 16r80 ifFalse: [ ^ 0 ].
+			code := (code bitShift: 6) + (byte bitAnd: 16r3F) ].
+	((code between: 16rD800 and: 16rDFFF) or: [ code > 16r10FFFF or: [ code < (#( 0 16r80 16r800 16r10000 ) at: size) ] ]) ifTrue: [
+		^ 0 ].
+	^ size
 ]
 
 { #category : 'tables' }

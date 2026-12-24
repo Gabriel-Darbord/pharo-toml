@@ -92,6 +92,27 @@ TOMLReaderTest >> testImplicitParentCanBeDefinedOnce [
 ]
 
 { #category : 'tests' }
+TOMLReaderTest >> testInvalidUTF8HasPosition [
+
+	{
+		(#[ 255 ] -> (1 @ 1)).
+		(#[ 239 187 191 255 ] -> (1 @ 1)).
+		(#[ 97 61 49 10 35 195 169 195 ] -> (2 @ 3)).
+		(#[ 35 192 128 ] -> (1 @ 2)).
+		(#[ 35 224 128 128 ] -> (1 @ 2)).
+		(#[ 35 237 160 128 ] -> (1 @ 2)).
+		(#[ 35 240 159 152 128 244 144 128 128 ] -> (1 @ 3)).
+		(#[ 35 226 130 40 ] -> (1 @ 2)).
+		(#[ 35 128 ] -> (1 @ 2)) } do: [ :each |
+			| error |
+			error := [ TOMLReader parseUTF8: each key ]
+				         on: TOMLParseError
+				         do: [ :signalled | signalled ].
+			self assert: error reason equals: 'Invalid UTF-8'.
+			self assert: error line @ error column equals: each value ]
+]
+
+{ #category : 'tests' }
 TOMLReaderTest >> testInvalidValues [
 
 	#( '1900-02-29' '24:00' '01:02.03' '1__0' '01' '1e+' '0x_1' '"\uD800"' '"\U00110000"' '[1 2]' 'true false' ) do: [ :value |

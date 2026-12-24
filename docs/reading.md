@@ -25,4 +25,5 @@ It leaves local date-times without an offset.
 
 A duplicate key or table signals `TOMLParseError`. Its `line` and `column`
 count from one and point to the conflicting key segment. A leading byte-order
-mark takes no column. Invalid UTF-8 can fail before text positions are available.
+mark takes no column. `reason` is the message without the position. Invalid
+UTF-8 has a position too. It counts the characters before the wrong byte.
