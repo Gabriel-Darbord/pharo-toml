@@ -85,6 +85,10 @@ retry=1
 Alignment needs the lines around the selection. They are read, but not
 changed. So comments next to the selection can stay out of line.
 
+With `trailing_newline=false`, blank lines at the end of the document are
+removed together with the last line ending. This needs a selection that
+includes the blank lines. Without them, the last lines stay as they are.
+
 To insert, rename and delete, edit first and format last. Rename a key with
 an insertion and a removal.
 

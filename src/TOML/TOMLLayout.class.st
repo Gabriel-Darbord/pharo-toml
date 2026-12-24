@@ -142,17 +142,12 @@ TOMLLayout >> enterTable: header [
 
 { #category : 'lines' }
 TOMLLayout >> finishDocument [
-	"Drop the blank lines at the end. A document without items stays empty."
+	"Drop the blank lines at the end. A document without items stays empty. The empty tokens keep the last lines apart from the last entry, so that a selection without them can still format the entry."
 
-	| last |
+	(root children isNotEmpty and: [ root children last isLineBreak ]) ifTrue: [ self markAt: root children last start ].
 	(style trailingNewline and: [ root children anySatisfy: [ :each | each isLineBreak not ] ]) ifTrue: [
-			last := root children last.
-			last isLineBreak
-				ifTrue: [
-						self markAt: last start.
-						self putLineBreaks: 1.
-						self markAt: last firstStop + 1 ]
-				ifFalse: [ self putLineBreaks: 1 ] ].
+			self putLineBreaks: 1.
+			root children last isLineBreak ifTrue: [ self markAt: root children last firstStop + 1 ] ].
 	self markAt: root stop + 1
 ]
 

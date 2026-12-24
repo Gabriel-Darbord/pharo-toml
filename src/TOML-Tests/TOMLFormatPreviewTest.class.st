@@ -275,6 +275,24 @@ TOMLFormatPreviewTest >> testSelectionAlignsWithItsNeighbours [
 ]
 
 { #category : 'tests' }
+TOMLFormatPreviewTest >> testSelectionBeforeRemovedLastLines [
+	"The entry is selected without the blank lines at the end. They stay, but they must not stop a change in the entry."
+
+	| formatter source preview |
+	formatter := TOMLFormatter new.
+	formatter style trailingNewline: false.
+	source := self lines: #( 'a=[ 1,2 ]' '' '' ).
+	preview := formatter preview: source at: #(  ).
+	self assert: preview contents equals: (self lines: #( 'a = [1, 2]' '' '' )).
+	self assert: (formatter preview: preview contents at: #(  )) isClean.
+	self assert: (formatter preview: source from: 1 to: 3) contents equals: preview contents.
+	self assert: (formatter preview: source from: 1 to: source size) contents equals: 'a = [1, 2]'.
+	self
+		assert: (formatter preview: (self lines: #( 'a = [1 # x' '' ',]' '' '' )) at: #(  )) contents
+		equals: (self lines: #( 'a = [' '  1, # x' '' ']' '' '' ))
+]
+
+{ #category : 'tests' }
 TOMLFormatPreviewTest >> testSelectionKeepsIndentationOfItsTable [
 
 	| formatter |
