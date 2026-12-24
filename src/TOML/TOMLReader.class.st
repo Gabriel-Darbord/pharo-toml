@@ -214,7 +214,7 @@ TOMLReader >> parse: aString [
 				ifFalse: [ self readPairInto: current ].
 			self skipSpaces.
 			self skipComment.
-			(stream atEnd or: [ self consumeNewline ]) ifFalse: [ self fail: 'Expected end of line' ].
+			(stream atEnd or: [ self skipLineEnd ]) ifFalse: [ self fail: 'Expected end of line' ].
 			self skipLayout ].
 	^ root
 ]
@@ -224,8 +224,14 @@ TOMLReader >> readArray [
 
 	| items |
 	items := OrderedCollection new.
-	self readItemsUntil: $] do: [ items add: self readValue ].
+	self readItemsUntil: $] do: [ items add: self readArrayItem ].
 	^ items asArray
+]
+
+{ #category : 'values' }
+TOMLReader >> readArrayItem [
+
+	^ self readValue
 ]
 
 { #category : 'strings' }
@@ -386,7 +392,7 @@ TOMLReader >> readItemsUntil: delimiter do: readItem [
 			readItem value.
 			self skipLayout.
 			(stream peekFor: delimiter) ifTrue: [ ^ self ].
-			self expect: $,.
+			self skipSeparator.
 			self skipLayout ]
 ]
 
@@ -603,7 +609,20 @@ TOMLReader >> skipLayout [
 	[
 		self skipSpaces.
 		self skipComment.
-		self consumeNewline ] whileTrue
+		self skipLineEnd ] whileTrue
+]
+
+{ #category : 'scanning' }
+TOMLReader >> skipLineEnd [
+	"Consume a line break of the layout. Line breaks inside strings do not come here."
+
+	^ self consumeNewline
+]
+
+{ #category : 'scanning' }
+TOMLReader >> skipSeparator [
+
+	self expect: $,
 ]
 
 { #category : 'scanning' }
