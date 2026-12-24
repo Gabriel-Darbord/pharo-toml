@@ -22,11 +22,12 @@ Metacello new
 	baseline: 'TOML';
 	repository: 'tonel://', 'source-path' asFileReference contents;
 	load: 'Tests'."
-"$vm" --headless "$image" test --fail-on-failure TOML-Tests
+"$vm" --headless "$image" test --fail-on-failure TOML-Tests TOML-Command-Tests
 
 if [[ ${1:-} == --unit ]]; then exit 0; fi
 if [[ ${1:-} == --benchmark ]]; then
     "$vm" --headless "$image" eval "$(<"$root/scripts/benchmark.st") Smalltalk exit: 0"
+    "$vm" --headless "$image" eval "$(<"$root/scripts/format-benchmark.st") Smalltalk exit: 0"
     exit 0
 fi
 
