@@ -177,8 +177,11 @@ its line is too long. The formatter never adds the first line break.
 - Taplo writes LF by default. This formatter follows the document.
 - Taplo removes a comment in `a=[1 # one`, `, # two`, `2]`. Here both
   comments stay. TOML allows a comment before and after the comma.
-- Taplo refuses some valid documents: a time followed by a date in an array,
-  line breaks and comments in inline tables, and a leading byte order mark.
+- Taplo reads a comma and digits after a time as a fraction. So it keeps
+  `[07:32:00,1]` as one value and refuses `[07:32:00,1979-05-27]`. In TOML
+  only a point starts a fraction, and both arrays have two items.
+- Taplo refuses line breaks and comments in inline tables, which TOML 1.1
+  allows, and a leading byte order mark.
 - When an array has blank lines on both sides of a comma, Taplo adds them
   up. This formatter keeps the larger number, so a second format changes
   nothing.
