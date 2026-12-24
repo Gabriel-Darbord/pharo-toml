@@ -12,7 +12,7 @@ Class {
 	#package : 'TOML-Command'
 }
 
-{ #category : 'accessing' }
+{ #category : 'command line' }
 TOMLFormatCommand class >> commandSpecification [
 
 	<commandline>

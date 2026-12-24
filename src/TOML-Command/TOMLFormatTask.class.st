@@ -163,7 +163,9 @@ TOMLFormatTask >> readArguments [
 	[ words atEnd ] whileFalse: [
 			| word |
 			word := words next.
-			word = '--' ifTrue: [ ^ names addAll: words upToEnd ].
+			word = '--' ifTrue: [
+					names addAll: words upToEnd.
+					^ self ].
 			(word = '-' or: [ (word beginsWith: '-') not ])
 				ifTrue: [ names add: word ]
 				ifFalse: [ self readOption: word from: words ] ]
@@ -172,13 +174,18 @@ TOMLFormatTask >> readArguments [
 { #category : 'arguments' }
 TOMLFormatTask >> readOption: word from: words [
 
-	| text |
-	(#( '--check' '--diff' '--write' '--help' ) includes: word) ifTrue: [ ^ modes add: (word allButFirst: 2) asSymbol ].
-	text := (word beginsWith: '--option=')
-		        ifTrue: [ word allButFirst: '--option=' size ]
-		        ifFalse: [
-				        word = '--option' ifFalse: [ self refuse: 'unknown option ' , word ].
-				        words next ].
+	(#( '--check' '--diff' '--write' '--help' ) includes: word) ifTrue: [
+			modes add: (word allButFirst: 2) asSymbol.
+			^ self ].
+	(word beginsWith: '--option=') ifTrue: [ ^ self readStyleOption: (word allButFirst: '--option=' size) ].
+	word = '--option' ifFalse: [ self refuse: 'unknown option ' , word ].
+	self readStyleOption: words next
+]
+
+{ #category : 'arguments' }
+TOMLFormatTask >> readStyleOption: text [
+	"The text is nil when the command line ends too early."
+
 	(text isNotNil and: [ text includes: $= ]) ifFalse: [ self refuse: 'expected --option name=value' ].
 	formatter style at: (text copyUpTo: $=) put: (text copyAfter: $=)
 ]

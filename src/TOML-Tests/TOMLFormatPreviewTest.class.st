@@ -196,6 +196,20 @@ TOMLFormatPreviewTest >> testPathWithoutLines [
 ]
 
 { #category : 'tests' }
+TOMLFormatPreviewTest >> testRandomChanges [
+	"The longer comparison with another decoder is in scripts/format-cases.st."
+
+	1 to: 200 do: [ :seed |
+			| change preview |
+			change := TOMLRandomChange seed: seed.
+			preview := change preview.
+			self assert: (TOMLReader parse: preview contents) printString equals: (TOMLReader parse: preview source) printString.
+			self assert: (preview contents first: preview range first - 1) equals: (preview source first: preview range first - 1).
+			self assert: (preview contents allButFirst: preview resultRange last) equals: (preview source allButFirst: preview range last).
+			self assert: (change previewAgain: preview) isClean ]
+]
+
+{ #category : 'tests' }
 TOMLFormatPreviewTest >> testRandomSelections [
 	"Only the selected lines change, and a second format of the same lines changes nothing."
 

@@ -35,6 +35,13 @@ TOMLLineBreakNode >> endsGroup [
 	^ count > 1
 ]
 
+{ #category : 'testing' }
+TOMLLineBreakNode >> endsGroupIn: aStyle [
+	"A style without blank lines joins the groups. Align them together at once, or a second format would change them again."
+
+	^ self endsGroup and: [ aStyle allowedBlankLines > 0 ]
+]
+
 { #category : 'building' }
 TOMLLineBreakNode >> extendTo: last [
 

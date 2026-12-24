@@ -84,7 +84,7 @@ TOMLLayout >> editsFor: lines [
 
 	| context |
 	root children ifEmpty: [ ^ self edits ].
-	context := root contextAt: lines.
+	context := root contextAt: lines style: style.
 	^ (self editsFromChild: context key to: context value) select: [ :edit | self is: edit key in: lines ]
 ]
 
@@ -189,6 +189,21 @@ TOMLLayout >> isMultiline: node [
 	^ ('"''' includes: quote) and: [ (source at: node start + 1) = quote and: [ (source at: node start + 2) = quote ] ]
 ]
 
+{ #category : 'private' }
+TOMLLayout >> itemWithoutCommaIn: nodes [
+	"Answer the last item when the style ends it without a comma, or nil."
+
+	style arrayTrailingComma ifTrue: [ ^ nil ].
+	^ nodes reverse detect: #isItem ifNone: [ nil ]
+]
+
+{ #category : 'private' }
+TOMLLayout >> joinsLinesAt: i [
+	"Is this child a line break between two lines of the same group?"
+
+	^ i < root children size and: [ ((root children at: i) endsGroupIn: style) not ]
+]
+
 { #category : 'values' }
 TOMLLayout >> layoutArray: node [
 	"Without compact arrays, Taplo writes both spaces in an empty array too."
@@ -267,7 +282,7 @@ TOMLLayout >> layoutInlineTable: node [
 { #category : 'lines' }
 TOMLLayout >> layoutLineBreaks: node [
 
-	node endsGroup ifTrue: [ self endGroup ].
+	(node endsGroupIn: style) ifTrue: [ self endGroup ].
 	index = root children size ifTrue: [ ^ self ].
 	self putLineBreaks: (node count min: style allowedBlankLines + 1) at: node
 ]
@@ -317,9 +332,8 @@ TOMLLayout >> levelOfCommentsFrom: first [
 
 	| next |
 	next := first + 1.
-	[ next < root children size and: [ (root children at: next) endsGroup not and: [ (root children at: next + 1) isComment ] ] ]
-		whileTrue: [ next := next + 2 ].
-	^ (next < root children size and: [ (root children at: next) endsGroup not and: [ (root children at: next + 1) isHeader ] ])
+	[ (self joinsLinesAt: next) and: [ (root children at: next + 1) isComment ] ] whileTrue: [ next := next + 2 ].
+	^ ((self joinsLinesAt: next) and: [ (root children at: next + 1) isHeader ])
 		  ifTrue: [ self levelOf: (root children at: next + 1) ]
 		  ifFalse: [ level ]
 ]
@@ -379,6 +393,13 @@ TOMLLayout >> putKeys: tokens [
 	tokens do: [ :token | self putToken: token ] separatedBy: [ self put: '.' ]
 ]
 
+{ #category : 'private' }
+TOMLLayout >> putLine: node after: separator in: rows [
+
+	node isComment ifTrue: [ ^ self putToken: node ].
+	self putRow: node after: separator in: rows
+]
+
 { #category : 'writing' }
 TOMLLayout >> putLineBreaks: count [
 
@@ -419,9 +440,9 @@ TOMLLayout >> putLinesOf: nodes [
 	| rows startsLine lastItem |
 	rows := self newGroup.
 	startsLine := false.
-	lastItem := style arrayTrailingComma ifFalse: [ nodes reverse detect: #isItem ifNone: [ nil ] ].
+	lastItem := self itemWithoutCommaIn: nodes.
 	nodes do: [ :each |
-			(each isComment or: [ each endsGroup ]) ifTrue: [
+			(each isComment or: [ each endsGroupIn: style ]) ifTrue: [
 					rows alignIn: self.
 					rows := self newGroup ].
 			each isLineBreak
@@ -430,15 +451,12 @@ TOMLLayout >> putLinesOf: nodes [
 						startsLine
 							ifTrue: [ self indent: level ]
 							ifFalse: [ self startLineFor: each ].
-						each isComment
-							ifTrue: [ self putToken: each ]
-							ifFalse: [
-									self
-										putRow: each
-										after: (each == lastItem
-												 ifTrue: [ '' ]
-												 ifFalse: [ ',' ])
-										in: rows ] ].
+						self
+							putLine: each
+							after: (each == lastItem
+									 ifTrue: [ '' ]
+									 ifFalse: [ ',' ])
+							in: rows ].
 			startsLine := each isLineBreak ].
 	rows alignIn: self
 ]

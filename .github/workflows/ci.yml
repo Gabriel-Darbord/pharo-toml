@@ -25,14 +25,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Run SUnit and check conformance on Pharo 14
+      - name: Run SUnit and the document checks, and the codec suite on Pharo 14
         env:
           PHARO_VERSION: ${{ matrix.pharo }}
         run: |
           if [ "$PHARO_VERSION" = 14 ]; then
             ./scripts/linux-check
           else
-            ./scripts/linux-check --unit
+            ./scripts/linux-check --documents
           fi
 
   gate:

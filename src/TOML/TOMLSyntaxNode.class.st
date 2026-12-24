@@ -55,6 +55,13 @@ TOMLSyntaxNode >> endsGroup [
 	^ false
 ]
 
+{ #category : 'testing' }
+TOMLSyntaxNode >> endsGroupIn: aStyle [
+	"Do I still separate the items around me after the layout?"
+
+	^ self endsGroup
+]
+
 { #category : 'initialization' }
 TOMLSyntaxNode >> from: first to: last [
 

@@ -112,6 +112,24 @@ TOMLFormatterTest >> testEqualSignsInInlineTable [
 ]
 
 { #category : 'tests' }
+TOMLFormatterTest >> testGroupsJoinWithoutBlankLines [
+	"Without blank lines, both entries are adjacent in the result. A second format must find nothing to align."
+
+	| formatter once |
+	formatter := TOMLFormatter new.
+	formatter style
+		at: 'allowed_blank_lines' put: '0';
+		at: 'align_entries' put: 'true'.
+	once := formatter format: 'a=1
+
+long=2' withUnixLineEndings.
+	self assert: once equals: 'a    = 1
+long = 2
+' withUnixLineEndings.
+	self assert: (formatter format: once) equals: once
+]
+
+{ #category : 'tests' }
 TOMLFormatterTest >> testInlineTableOnSeveralLines [
 
 	self assert: #( 't={' 'a=1,' '  b=2' '}' ) gives: #( 't = { a = 1, b = 2 }' ).

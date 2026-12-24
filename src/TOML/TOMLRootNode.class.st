@@ -18,15 +18,15 @@ Class {
 }
 
 { #category : 'selecting' }
-TOMLRootNode >> contextAt: lines [
+TOMLRootNode >> contextAt: lines style: aStyle [
 	"Answer the indexes of the first and last child that a layout of these lines must visit. Alignment stops at headers and blank lines."
 
-	| first last |
+	| first last ends |
+	ends := [ :i | (children at: i) endsGroupIn: aStyle ].
 	first := self indexOfLineAt: lines first.
 	last := self indexOfLineAt: (lines last max: lines first).
-	[ first > 1 and: [ (children at: first) endsGroup not and: [ (children at: first - 1) endsGroup not ] ] ] whileTrue: [
-		first := first - 1 ].
-	[ last < children size and: [ (children at: last) endsGroup not ] ] whileTrue: [ last := last + 1 ].
+	[ first = 1 or: [ (ends value: first) or: [ ends value: first - 1 ] ] ] whileFalse: [ first := first - 1 ].
+	[ last = children size or: [ ends value: last ] ] whileFalse: [ last := last + 1 ].
 	(last < children size and: [ (children at: last) isLineBreak not ]) ifTrue: [ last := last + 1 ].
 	^ first -> last
 ]

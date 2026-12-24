@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# Run toml-format as a CI job does. scripts/check calls this in its work
+# directory, with vm, image, version, manifest, suite, taplo and format-check.
+set -euo pipefail
+
+format() {
+    # Pharo 13 finds the command behind the clap handler.
+    if [[ $version == 13 ]]; then
+        "$vm" --headless "$image" clap toml-format "$@"
+    else
+        "$vm" --headless "$image" toml-format "$@"
+    fi
+}
+fail() { echo "toml-format: $1" >&2; cat out err >&2; exit 1; }
+expect() {
+    local want=$1 got=0
+    shift
+    format "$@" > out 2> err || got=$?
+    [[ $got == "$want" ]] || fail "expected status $want, got $got for: ${*:1:4}"
+}
+
+# The exit status, from the standard input.
+expect 0 --check - <<< 'a = 1'
+expect 3 --check - <<< 'a=1'
+expect 2 --check - <<< 'a='
+expect 1 --check no-such-file.toml
+expect 1 --no-such-option -
+expect 0 - <<< 'a=1'
+[[ $(<out) == 'a = 1' ]] || fail "wrong output"
+
+# Real manifests: the diff, a write and the independent check must agree.
+rm -rf written patched
+mkdir written
+(cd taplo && git ls-files -z '*Cargo.toml' | xargs -0 tar -cf -) | tar -xf - -C written
+cp -R written patched
+files=()
+while IFS= read -r file; do files+=("$file"); done < <(find written -name Cargo.toml | sort)
+[[ ${#files[@]} == 8 ]] || fail "expected 8 manifests, found ${#files[@]}"
+chmod 640 "${files[@]}"
+expect 3 --check "${files[@]}"
+expect 3 --diff "${files[@]}"
+(cd patched && patch -s -p2) < out
+diff -r taplo/Cargo.toml written/Cargo.toml
+expect 0 --write "${files[@]}"
+diff -r written patched
+expect 0 --check "${files[@]}"
+: > cases
+for file in "${files[@]}"; do
+    [[ $(ls -l "$file") == -rw-r-----* ]] || fail "$file has other permissions"
+    before=taplo/${file#written/}
+    size=$(($(wc -c < "$file")))
+    echo "case ${file#written/} 0 0 $(($(wc -c < "$before"))) $size $size" >> cases
+    cat "$before" "$file" "$file" >> cases
+done
+./format-check cases suite/tests
+
+# One invalid document stops the write of all files.
+rm -rf invalid
+mkdir invalid
+(cd suite/tests && tar -cf - invalid) | tar -xf -
+printf 'a=1' > invalid/dirty.toml
+cp -R invalid untouched
+files=()
+while IFS= read -r file; do files+=("$file"); done < <(grep '^invalid/.*\.toml$' manifest)
+expect 2 --write invalid/dirty.toml "${files[@]}"
+diff -r invalid untouched
+rm -r untouched
+reported=$(grep -cE '^invalid/.*\.toml:[0-9]+:[0-9]+: ' err)
+[[ $reported == "${#files[@]}" ]] || fail "$reported of ${#files[@]} invalid documents have a position"
+
+# A link stays a link.
+ln -sf dirty.toml invalid/link.toml
+expect 1 --write invalid/link.toml
+[[ -L invalid/link.toml && $(<invalid/dirty.toml) == 'a=1' ]] || fail "wrote through a link"
+echo "toml-format: 8 manifests formatted, $reported invalid documents left as they were"

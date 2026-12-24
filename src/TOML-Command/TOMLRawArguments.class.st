@@ -10,7 +10,7 @@ Class {
 	#package : 'TOML-Command'
 }
 
-{ #category : 'testing' }
+{ #category : 'matching - testing' }
 TOMLRawArguments >> canMatchWith: word [
 
 	^ true
