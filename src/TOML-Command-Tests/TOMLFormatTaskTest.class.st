@@ -258,6 +258,39 @@ TOMLFormatTaskTest >> testOptions [
 ]
 
 { #category : 'tests' }
+TOMLFormatTaskTest >> testSameFileInAnotherLetterCase [
+
+	| file other |
+	file := self file: 'a.toml' with: 'a=1'.
+	other := directory / 'A.toml'.
+	other exists ifFalse: [ ^ self skip: 'This file system tells the names apart' ].
+	self
+		assert: (self statusOf: {
+					 '--write'.
+					 file fullName.
+					 other fullName })
+		equals: 0.
+	self assert: self errors equals: file fullName , ': written' , String lf
+]
+
+{ #category : 'tests' }
+TOMLFormatTaskTest >> testSameFileThroughLinkedDirectory [
+
+	| file |
+	(directory / 'real') ensureCreateDirectory.
+	file := self file: 'real/a.toml' with: 'a=1'.
+	self makeLink: #( '-s' ) to: file parent named: 'linked'.
+	self
+		assert: (self statusOf: {
+					 '--write'.
+					 file fullName.
+					 (directory / 'linked' / 'a.toml') fullName })
+		equals: 0.
+	self assert: self errors equals: file fullName , ': written' , String lf.
+	self assert: (self contentsOf: file) equals: 'a = 1' , String lf
+]
+
+{ #category : 'tests' }
 TOMLFormatTaskTest >> testSameFileTwice [
 
 	| file |
@@ -312,7 +345,27 @@ TOMLFormatTaskTest >> testWrite [
 
 { #category : 'tests' }
 TOMLFormatTaskTest >> testWriteCleansUpAfterFailure [
-	"The second file is in a directory that takes no temporary file."
+	"The second file has a name that leaves no room for the name of its temporary file."
+
+	| free long |
+	free := self file: 'free.toml' with: 'a=1'.
+	long := self file: (String new: 240 withAll: $a) , '.toml' with: 'a=1'.
+	self
+		assert: (self statusOf: {
+					 '--write'.
+					 free fullName.
+					 long fullName })
+		equals: 1.
+	self assert: self errors equals: long fullName , ': could not create a temporary file in the same directory' , String lf.
+	self assert: (self contentsOf: free) equals: 'a=1'.
+	self assert: (self contentsOf: long) equals: 'a=1'.
+	self assertOnlyFiles: {
+			'free.toml'.
+			long basename }
+]
+
+{ #category : 'tests' }
+TOMLFormatTaskTest >> testWriteNothingWhenOneDirectoryIsReadOnly [
 
 	| free locked |
 	free := self file: 'free.toml' with: 'a=1'.
@@ -327,6 +380,13 @@ TOMLFormatTaskTest >> testWriteCleansUpAfterFailure [
 						 free fullName.
 						 locked fullName })
 			equals: 1.
+		self assert: self errors equals: (String streamContents: [ :stream |
+					 stream
+						 << locked fullName;
+						 << ': cannot write to the directory of this file';
+						 lf;
+						 << 'toml-format: no file was written';
+						 lf ]).
 		self assert: (self contentsOf: free) equals: 'a=1'.
 		self assert: (self contentsOf: locked) equals: 'a=1'.
 		self assertOnlyFiles: #( 'free.toml' 'locked' ) ] ensure: [
@@ -366,6 +426,23 @@ TOMLFormatTaskTest >> testWriteNothingWhenOneInputIsInvalid [
 	self assert: (self contentsOf: good) equals: 'b=2'.
 	self assert: (self contentsOf: bad) equals: 'a=1' , String lf , 'a=2'.
 	self assertOnlyFiles: #( 'good.toml' 'bad.toml' )
+]
+
+{ #category : 'tests' }
+TOMLFormatTaskTest >> testWriteRefusesFileAndItsLink [
+	"A link is another file than the one it points to."
+
+	| file |
+	file := self file: 'a.toml' with: 'a=1'.
+	self makeLink: #( '-s' ) to: file named: 'soft.toml'.
+	self
+		assert: (self statusOf: {
+					 '--write'.
+					 file fullName.
+					 (directory / 'soft.toml') fullName })
+		equals: 1.
+	self assert: (self errors includesSubstring: 'is a symbolic link').
+	self assert: (self contentsOf: file) equals: 'a=1'
 ]
 
 { #category : 'tests' }

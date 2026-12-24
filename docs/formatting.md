@@ -234,7 +234,9 @@ other.toml:7:1: Duplicate key port
 
 `--write` first reads and checks all files. If one of them is wrong, it
 writes none. It refuses symbolic links, files with other hard links, files
-that are not regular and files that you cannot write. Then it writes the new
+that are not regular and files that you cannot write. It also refuses a file
+in a directory that you cannot write. Two paths to the same file count as one
+file, and the messages use the first path. Then it writes the new
 contents to temporary files in the same directories, with the same
 permissions, and checks that nobody changed the files meanwhile. At last it
 renames them one after the other. After a failure it removes its temporary

@@ -31,6 +31,13 @@ TOMLFormatInput >> checkWritable [
 ]
 
 { #category : 'accessing' }
+TOMLFormatInput >> identity [
+	"Two names of the same document have equal identities."
+
+	^ name
+]
+
+{ #category : 'accessing' }
 TOMLFormatInput >> name [
 
 	^ name

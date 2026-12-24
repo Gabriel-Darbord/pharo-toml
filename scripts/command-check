@@ -68,6 +68,19 @@ rm -r untouched
 reported=$(grep -cE '^invalid/.*\.toml:[0-9]+:[0-9]+: ' err)
 [[ $reported == "${#files[@]}" ]] || fail "$reported of ${#files[@]} invalid documents have a position"
 
+# Two paths to one file are one file. patch finds a name with a space.
+rm -rf paths linked patched-paths
+mkdir paths
+ln -s paths linked
+printf 'a=1\n' > 'paths/my file.toml'
+expect 3 --diff 'paths/my file.toml'
+cp -R paths patched-paths
+(cd patched-paths && patch -s -p2) < out
+expect 0 --write 'paths/my file.toml' 'linked/my file.toml'
+[[ $(<err) == 'paths/my file.toml: written' ]] || fail "wrong report for two paths"
+diff -r paths patched-paths
+rm -r paths linked patched-paths
+
 # A link stays a link.
 ln -sf dirty.toml invalid/link.toml
 expect 1 --write invalid/link.toml

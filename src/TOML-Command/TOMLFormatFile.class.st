@@ -4,7 +4,7 @@ I am a file that the command formats. I replace it in two steps, so that a failu
 - stage writes the new contents to a temporary file in the same directory, with the same permissions;
 - commit checks that nobody changed the file since I read it, then renames the temporary file over it.
 
-I refuse a symbolic link, a file with several hard links, anything that is not a regular file and a file that the user cannot write.
+I refuse a symbolic link, a file with several hard links and anything that is not a regular file. I also refuse a file that the user cannot write, or one in a directory that the user cannot write.
 
 file := TOMLFormatFile name: 'settings.toml'.
 file previewWith: TOMLFormatter new.
@@ -61,6 +61,7 @@ TOMLFormatFile >> checkWritable [
 	reference isRegular ifFalse: [ self refuse: 'is not a regular file' ].
 	reference numberOfHardLinks > 1 ifTrue: [ self refuse: 'has other hard links; they would keep the old contents' ].
 	reference isWritable ifFalse: [ self refuse: 'cannot write to this file' ].
+	reference parent isWritable ifFalse: [ self refuse: 'cannot write to the directory of this file' ].
 	permissions := reference permissions
 ]
 
@@ -82,6 +83,19 @@ TOMLFormatFile >> discard [
 	temporary := nil
 ]
 
+{ #category : 'accessing' }
+TOMLFormatFile >> identity [
+	"The device and the number of the file, because one file can have several paths: through a link to a directory, or in another letter case. A link to the file has its own number, so checkWritable can still refuse it. Some systems give no number."
+
+	| attributes |
+	attributes := [ File fileAttributes: reference fullName mask: 2r101 ]
+		              on: FileException
+		              do: [ ^ reference fullName ].
+	^ (attributes at: 3) = 0
+		  ifTrue: [ reference fullName ]
+		  ifFalse: [ attributes copyFrom: 3 to: 4 ]
+]
+
 { #category : 'initialization' }
 TOMLFormatFile >> name: aString reference: aFileReference [
 
@@ -98,12 +112,6 @@ TOMLFormatFile >> readBytes [
 	^ reference binaryReadStreamDo: [ :in | in upToEnd ]
 ]
 
-{ #category : 'accessing' }
-TOMLFormatFile >> reference [
-
-	^ reference
-]
-
 { #category : 'private' }
 TOMLFormatFile >> rename: source over: target [
 
@@ -117,7 +125,9 @@ TOMLFormatFile >> stage [
 	temporary := reference parent / ('.{1}.{2}.tmp' format: {
 			              reference basename.
 			              UUID new asString }).
-	temporary binaryWriteStreamDo: [ :file |  ].
+	[ temporary binaryWriteStreamDo: [ :file |  ] ]
+		on: FileException
+		do: [ self refuse: 'could not create a temporary file in the same directory' ].
 	temporary permissions: permissions.
 	temporary binaryWriteStreamDo: [ :file | file nextPutAll: preview contents utf8Encoded ].
 	self checkStaged

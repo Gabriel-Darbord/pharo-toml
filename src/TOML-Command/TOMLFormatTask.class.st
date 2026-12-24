@@ -83,16 +83,13 @@ TOMLFormatTask >> createInputs [
 	seen := Set new.
 	inputs := OrderedCollection new.
 	names do: [ :name |
-			| input key |
+			| input |
 			name ifEmpty: [ self refuse: 'a file name is empty' ].
 			input := name = '-'
 				         ifTrue: [ TOMLFormatInput name: '<stdin>' stream: in ]
 				         ifFalse: [ TOMLFormatFile name: name ].
-			key := name = '-'
-				       ifTrue: [ name ]
-				       ifFalse: [ input reference fullName ].
-			(seen includes: key) ifFalse: [
-					seen add: key.
+			(seen includes: input identity) ifFalse: [
+					seen add: input identity.
 					inputs add: input ] ]
 ]
 
