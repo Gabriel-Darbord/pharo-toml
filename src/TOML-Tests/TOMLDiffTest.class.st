@@ -86,6 +86,17 @@ TOMLDiffTest >> testMissingLastLineEnding [
 ]
 
 { #category : 'tests' }
+TOMLDiffTest >> testNameWithSpace [
+	"The tab tells patch where the name ends."
+
+	| text |
+	text := (TOMLDiff source: 'a' replacements: { ((1 to: 1) -> 'b') }) textFor: 'my file'.
+	self assert: (text lines first: 2) equals: {
+			('--- a/my file' , String tab).
+			('+++ b/my file' , String tab) }
+]
+
+{ #category : 'tests' }
 TOMLDiffTest >> testNoChange [
 
 	self assert: ((TOMLDiff source: 'a' replacements: #(  )) textFor: 'f') equals: ''

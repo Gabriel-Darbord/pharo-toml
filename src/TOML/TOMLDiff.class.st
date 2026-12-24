@@ -142,13 +142,9 @@ TOMLDiff >> textFor: name [
 	shift := 0.
 	^ String streamContents: [ :stream |
 			  out := stream.
-			  out
-				  nextPutAll: '--- a/';
-				  nextPutAll: name;
-				  lf;
-				  nextPutAll: '+++ b/';
-				  nextPutAll: name;
-				  lf.
+			  self
+				  writeHeader: '--- a/' name: name;
+				  writeHeader: '+++ b/' name: name.
 			  hunks do: [ :each | self writeHunk: each ] ]
 ]
 
@@ -176,6 +172,17 @@ TOMLDiff >> writeCount: count from: line [
 				 ifFalse: [ line ]);
 		nextPut: $,;
 		print: count
+]
+
+{ #category : 'writing' }
+TOMLDiff >> writeHeader: prefix name: name [
+	"Like git, end a name that has a space with a tab. Without it, patch takes the text before the space as the name."
+
+	out
+		nextPutAll: prefix;
+		nextPutAll: name.
+	(name includes: Character space) ifTrue: [ out tab ].
+	out lf
 ]
 
 { #category : 'writing' }
