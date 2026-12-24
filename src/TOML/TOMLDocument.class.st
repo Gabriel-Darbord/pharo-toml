@@ -51,6 +51,22 @@ TOMLDocument >> appendTable: value at: path [
 	edits insertSection: (self section: value at: path) after: (self sectionEndFor: path)
 ]
 
+{ #category : 'formatting' }
+TOMLDocument >> apply: aPreview [
+	"Refuse a preview made from other contents."
+
+	self applyAll: { aPreview }
+]
+
+{ #category : 'formatting' }
+TOMLDocument >> applyAll: previews [
+	"Apply previews made from the current contents, in one step."
+
+	| joined |
+	joined := TOMLFormatPreview join: previews on: source.
+	joined isClean ifFalse: [ self reparse: joined contents ]
+]
+
 { #category : 'private' }
 TOMLDocument >> assignmentFor: keys value: value at: path [
 
@@ -127,6 +143,29 @@ TOMLDocument >> copyValue: value [
 	^ value copy
 ]
 
+{ #category : 'ranges' }
+TOMLDocument >> dottedFieldsOf: table do: aBlock [
+
+	table keysAndValuesDo: [ :key :value |
+			(self field: key in: table)
+				ifNotNil: aBlock
+				ifNil: [ (value isDictionary and: [ (headers includesKey: value) not ]) ifTrue: [ self dottedFieldsOf: value do: aBlock ] ] ]
+]
+
+{ #category : 'ranges' }
+TOMLDocument >> dottedLinesOf: table in: syntax [
+	"Dotted keys define this table. Answer the lines from its first entry to its last one."
+
+	| first last |
+	first := source size + 1.
+	last := 0.
+	self dottedFieldsOf: table do: [ :field |
+			first := first min: field valueRange first.
+			last := last max: field valueRange last ].
+	last = 0 ifTrue: [ TOMLFormatError signal: 'This table has no line of its own' ].
+	^ syntax linesFrom: first to: last
+]
+
 { #category : 'private' }
 TOMLDocument >> edit: block [
 	"Resolve every path against the same source. Discard the batch if any value is invalid."
@@ -149,6 +188,20 @@ TOMLDocument >> firstCharacter [
 	^ (source beginsWith: (Character value: 16rFEFF) asString)
 		  ifTrue: [ 2 ]
 		  ifFalse: [ 1 ]
+]
+
+{ #category : 'formatting' }
+TOMLDocument >> format [
+	"Change the layout of the whole document with the default style."
+
+	self apply: (TOMLFormatter new preview: source)
+]
+
+{ #category : 'formatting' }
+TOMLDocument >> formatAt: path [
+	"Change the layout of one table with the default style. Every other line stays as it is."
+
+	self apply: (TOMLFormatter new previewDocument: self at: path)
 ]
 
 { #category : 'indexing' }
@@ -194,6 +247,21 @@ TOMLDocument >> insertAssignment: assignment in: scope [
 TOMLDocument >> isSectionArray: value [
 
 	^ (TOMLWriter isTableArray: value) and: [ headers includesKey: value first ]
+]
+
+{ #category : 'ranges' }
+TOMLDocument >> linesAt: path in: syntax [
+	"Answer the lines of a table or of an entry. A path into a value selects the whole entry."
+
+	| value |
+	path isEmpty ifTrue: [ ^ syntax rootSectionLines ifNil: [ syntax start to: syntax start - 1 ] ].
+	value := self resolve: path.
+	headers at: value ifPresent: [ :range | ^ syntax sectionLinesAt: range first ].
+	path last isInteger ifTrue: [ ^ self linesAt: path allButLast in: syntax ].
+	(self field: path last in: (self resolve: path allButLast)) ifNotNil: [ :field |
+		^ syntax linesFrom: field valueRange first to: field valueRange last ].
+	(self isSectionArray: value) ifTrue: [ TOMLFormatError signal: 'Add an index to select one table of this array' ].
+	^ self dottedLinesOf: value in: syntax
 ]
 
 { #category : 'ranges' }
