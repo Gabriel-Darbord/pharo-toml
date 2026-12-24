@@ -5,7 +5,8 @@
 
 Read and write [TOML 1.1](https://toml.io/en/v1.1.0) in Pharo. Edit a
 configuration file while keeping the comments, blank lines and order of
-the other entries.
+the other entries. Format a file, or only the table you edited, and check
+the style in CI.
 
 ## Load
 
@@ -39,18 +40,31 @@ document at: #('port') put: 9000.
 document contents   "port = 9000  # local"
 ```
 
+## Format
+
+```smalltalk
+| document |
+document := TOMLDocument fromString: '[server]', String lf, 'ports=[ 80,443 ] # public'.
+document formatAt: #('server').
+document contents   "ports = [80, 443] # public, below its header"
+```
+
+The [formatting guide](docs/formatting.md) also shows previews, options and
+the `toml-format` command.
+
 ## Limits
 
 The writer chooses a layout for new documents. Use the editor to keep
 existing formatting. It edits keys and tables and has no separate command
-for moving comments. Times have nanosecond precision. Pharo's `Time`
-cannot represent leap seconds.
+for moving comments. The formatter never sorts keys or values. Times have
+nanosecond precision. Pharo's `Time` cannot represent leap seconds.
 
 ## Documentation
 
 - [Read values and handle errors](docs/reading.md)
 - [Write a dictionary](docs/writing.md)
 - [Edit a file](docs/editing.md)
+- [Format a file and check the style in CI](docs/formatting.md)
 - [Run the tests and toml-test](docs/testing.md)
 - [Performance and nesting depth](docs/performance.md)
 - [Comparison of existing parsers](docs/comparison.md)

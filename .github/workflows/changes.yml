@@ -27,7 +27,9 @@ jobs:
           run=true
           if git cat-file -e "$BASE^{commit}" 2>/dev/null; then
             files=$(git diff --no-renames --name-only "$BASE" "$GITHUB_SHA")
-            if ! grep -qvE '^(docs/.*|[^/]*\.md|LICENSE)$' <<< "$files"; then
+            # The checks run the examples of the formatting guide.
+            if ! grep -qx 'docs/formatting.md' <<< "$files" &&
+              ! grep -qvE '^(docs/.*|[^/]*\.md|LICENSE)$' <<< "$files"; then
               run=false
             fi
           fi

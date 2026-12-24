@@ -8,7 +8,8 @@ Class {
 	#superclass : 'Error',
 	#instVars : [
 		'line',
-		'column'
+		'column',
+		'reason'
 	],
 	#category : 'TOML',
 	#package : 'TOML'
@@ -26,9 +27,17 @@ TOMLParseError >> line [
 	^ line
 ]
 
+{ #category : 'accessing' }
+TOMLParseError >> reason [
+	"The message without the position."
+
+	^ reason ifNil: [ self messageText ]
+]
+
 { #category : 'signalling' }
 TOMLParseError >> signal: aString line: lineNumber column: columnNumber [
 
+	reason := aString.
 	line := lineNumber.
 	column := columnNumber.
 	self signal: ('{1} at line {2}, column {3}' format: {

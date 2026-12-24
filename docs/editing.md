@@ -35,6 +35,9 @@ all changes together. The editor parses the result once to refresh the
 positions. It skips this step if nothing changed. If a value cannot be written, the error
 includes its full path, such as `$.servers[2].port`.
 
+The editor does not change the layout of the lines it keeps. Send
+`formatAt:` after an edit to [format one table](formatting.md).
+
 ## Arrays of tables
 
 For repeated `[[servers]]` sections, a path can end in a one-based index.
